@@ -6,6 +6,25 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestProtocolRequestReferenceDurations(t *testing.T) {
+	request := protocolRequestFromInput(canvasGenerationInput{
+		Mode: "video",
+		ReferenceImages: []providerMedia{
+			{URL: "https://media.example/still.jpg", Width: 1920, Height: 1080},
+			{URL: "https://media.example/animated.webp", DurationMs: 850},
+		},
+		ReferenceVideos: []providerMedia{{URL: "https://media.example/clip.mp4", DurationMs: 14350}},
+		ReferenceAudios: []providerMedia{{URL: "https://media.example/sound.wav", DurationMs: 2000}},
+	})
+	still := request.Images[0].Metadata
+	if _, ok := still["durationMs"]; ok || still["width"] != 1920 || still["height"] != 1080 {
+		t.Fatalf("unexpected still metadata: %v", still)
+	}
+	if request.Images[1].Metadata["durationMs"] != int64(850) || request.Videos[0].Metadata["durationMs"] != int64(14350) || request.Audios[0].Metadata["durationMs"] != int64(2000) {
+		t.Fatal("timed media lost its duration")
+	}
+}
+
 func TestProtocolRequestFromInputUsesConfiguredBase64ForOpenAIImage(t *testing.T) {
 	request := protocolRequestFromInput(canvasGenerationInput{
 		Mode: "image",

@@ -486,8 +486,9 @@ func (r *dramaRun) enqueue(kind, episodeID, shotID, castID string, priority int,
 }
 
 type dramaPlanPayload struct {
-	Start int `json:"start"`
-	End   int `json:"end"`
+	Start         int  `json:"start"`
+	End           int  `json:"end"`
+	InvalidOutput bool `json:"invalidOutput,omitempty"`
 }
 
 // plan 根据业务对象的当前状态推导需要的工作；它是幂等的，重复执行只会跳过已排队项。
@@ -1058,13 +1059,27 @@ func (r *dramaRun) applyPlan(job *model.DramaJob, task *model.Task) error {
 	if payload.End > len(chapters) {
 		payload.End = len(chapters)
 	}
-	batch := make([]production.Chapter, 0, payload.End-payload.Start)
+	if payload.Start < 0 || payload.Start >= payload.End {
+		return errors.New("分集规划没有可读取的原文章节")
+	}
+	batchIDs := make([]string, 0, payload.End-payload.Start)
 	for index := payload.Start; index < payload.End; index++ {
-		batch = append(batch, production.Chapter{ID: chapters[index].ID, Index: index + 1, Title: chapters[index].Title})
+		batchIDs = append(batchIDs, chapters[index].ID)
+	}
+	batch, err := r.loadChapters(batchIDs)
+	if err != nil {
+		return err
+	}
+	chapterIDs := make(map[int]string, len(batch))
+	for _, chapter := range batch {
+		chapterIDs[chapter.Index] = chapter.ID
 	}
 	planned, err := production.ParsePlan(text, batch)
 	if err != nil {
-		return fmt.Errorf("分集规划解析失败：%w", err)
+		payload.InvalidOutput = true
+		raw, _ := json.Marshal(payload)
+		job.PayloadJSON = string(raw)
+		return &dramaResultIssue{message: "分集规划结果无效：" + err.Error()}
 	}
 	next, err := r.s.repo.MaxDramaEpisodeNumber(r.project.ID)
 	if err != nil {
@@ -1076,9 +1091,21 @@ func (r *dramaRun) applyPlan(job *model.DramaJob, task *model.Task) error {
 		next++
 		ids := make([]string, 0, len(item.Chapters))
 		for _, index := range item.Chapters {
-			ids = append(ids, chapters[index-1].ID)
+			ids = append(ids, chapterIDs[index])
 		}
-		episodes = append(episodes, model.DramaEpisode{ID: newID(), ProjectID: r.project.ID, Number: next, Title: truncateRunes(item.Title, 60), Synopsis: truncateRunes(item.Synopsis, 1000), Hook: truncateRunes(item.Hook, 300), Cliffhanger: truncateRunes(item.Cliffhanger, 300), ChapterIDsJSON: encodeStringList(ids), SourceFormat: model.DramaSourceNovel, Stage: model.DramaEpisodeQueued, Revision: 1, CreatedAt: now, UpdatedAt: now})
+		windowsJSON := ""
+		if len(item.SourceWindows) > 0 {
+			windows := make(map[string]production.SourceWindow, len(item.SourceWindows))
+			for index, window := range item.SourceWindows {
+				windows[chapterIDs[index]] = window
+			}
+			encoded, err := json.Marshal(windows)
+			if err != nil {
+				return err
+			}
+			windowsJSON = string(encoded)
+		}
+		episodes = append(episodes, model.DramaEpisode{ID: newID(), ProjectID: r.project.ID, Number: next, Title: truncateRunes(item.Title, 60), Synopsis: truncateRunes(item.Synopsis, 1000), Hook: truncateRunes(item.Hook, 300), Cliffhanger: truncateRunes(item.Cliffhanger, 300), ChapterIDsJSON: encodeStringList(ids), SourceWindowsJSON: windowsJSON, SourceFormat: model.DramaSourceNovel, Stage: model.DramaEpisodeQueued, Revision: 1, CreatedAt: now, UpdatedAt: now})
 	}
 	expected := r.production.PlanCursor
 	r.production.PlanCursor = payload.End
@@ -1128,7 +1155,7 @@ func (r *dramaRun) applyDirectStoryboard(e *model.DramaEpisode) (bool, error) {
 	if production.NormalizeSourceFormat(e.SourceFormat) != production.SourceStoryboard {
 		return false, nil
 	}
-	chapters, err := r.loadChapters(decodeStringList(e.ChapterIDsJSON))
+	chapters, err := r.loadEpisodeSource(e)
 	if err != nil || len(chapters) == 0 {
 		return false, err
 	}
@@ -1278,12 +1305,15 @@ func (r *dramaRun) applyScriptShots(episode *model.DramaEpisode, scripted []prod
 		}
 		total += shots[i].DurationMs
 	}
-	assignDramaSegments(shots, r.settings.Storyboard.SegmentLimits(profile.Durations))
+	assignDramaSegments(shots, r.settings.Storyboard.SegmentLimits(profile.Durations), profile.Durations)
 	if err := r.s.repo.CreateDramaCasts(created); err != nil {
 		return err
 	}
 	r.enqueueLateAssetExtract(episode, created)
 	fields := map[string]any{"shot_count": len(shots), "duration_ms": total, "stage": model.DramaEpisodePrompts, "error": "", "approved": false}
+	if episode.FinalResourceID != "" {
+		fields["final_stale"] = true
+	}
 	if strings.TrimSpace(episode.Synopsis) == "" && info.Synopsis != "" {
 		fields["synopsis"], fields["hook"], fields["cliffhanger"] = truncateRunes(info.Synopsis, 1000), truncateRunes(info.Hook, 300), truncateRunes(info.Cliffhanger, 300)
 	}
@@ -1802,7 +1832,7 @@ func (r *dramaRun) submitScript(job *model.DramaJob) (*model.Task, bool, error) 
 	if episode.Stage != model.DramaEpisodeScript {
 		return nil, true, nil
 	}
-	chapters, err := r.loadChapters(decodeStringList(episode.ChapterIDsJSON))
+	chapters, err := r.loadEpisodeSource(episode)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1886,14 +1916,14 @@ func (r *dramaRun) submitCastImage(job *model.DramaJob) (*model.Task, bool, erro
 }
 
 // assignDramaSegments 按分镜规则（智能 / 固定 / 范围）把一集镜头切成剧情段。
-func assignDramaSegments(shots []model.DramaShot, limits production.SegmentLimits) {
+func assignDramaSegments(shots []model.DramaShot, limits production.SegmentLimits, model production.DurationOptions) {
 	scenes := make([]string, len(shots))
 	durations := make([]int64, len(shots))
 	for i := range shots {
 		scenes[i] = shots[i].Scene
 		durations[i] = shots[i].DurationMs
 	}
-	for index, seg := range production.SegmentShotsForVideo(scenes, durations, limits) {
+	for index, seg := range production.SegmentShotsForVideo(scenes, durations, limits, model) {
 		for i := seg.Start; i < seg.End; i++ {
 			shots[i].SegmentIndex = index
 			shots[i].SegmentTitle = truncateRunes(seg.Title, 120)

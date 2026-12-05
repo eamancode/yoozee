@@ -496,12 +496,16 @@ func (s *Service) SetDramaCastImage(userID, projectID, castID string, req SetDra
 	return map[string]any{"cast": updated, "affectedSegments": affected}, nil
 }
 
-// dramaDialogueCheck 逐句核对原文台词是否出现在镜头台词里。章节被多集共用时无法确定哪些台词属于本集，不做核对。
+// dramaDialogueCheck 逐句核对取材范围内的台词。旧项目共用章节时若缺少范围则跳过。
 func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpisode, chapters []model.ProjectUnit, shots []model.DramaShot) (*DramaDialogueCheck, error) {
 	if len(shots) == 0 || len(chapters) == 0 {
 		return nil, nil
 	}
 	episodes, err := s.repo.DramaEpisodes(projectID)
+	if err != nil {
+		return nil, err
+	}
+	windows, err := dramaSourceWindows(episode)
 	if err != nil {
 		return nil, err
 	}
@@ -514,14 +518,22 @@ func (s *Service) dramaDialogueCheck(projectID string, episode *model.DramaEpiso
 			continue
 		}
 		for _, id := range decodeStringList(other.ChapterIDsJSON) {
-			if mine[id] {
+			if _, bounded := windows[id]; mine[id] && !bounded {
 				return nil, nil
 			}
 		}
 	}
 	lines := []string{}
 	for _, chapter := range chapters {
-		lines = append(lines, production.SourceDialogueLines(truncateRunes(chapter.SourceText, production.ScriptSourceChapterRunes), episode.SourceFormat)...)
+		text := chapter.SourceText
+		if window, ok := windows[chapter.ID]; ok {
+			start, end, err := window.Bounds(text)
+			if err != nil {
+				return nil, nil // 原文对照显示失效原因，仍可打开作品和编辑原文。
+			}
+			text = text[start:end]
+		}
+		lines = append(lines, production.SourceDialogueLines(truncateRunes(text, production.ScriptSourceChapterRunes), episode.SourceFormat)...)
 	}
 	dialogues := make([]string, 0, len(shots))
 	for _, shot := range shots {

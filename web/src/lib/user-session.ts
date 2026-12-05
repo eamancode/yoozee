@@ -146,6 +146,7 @@ async function hydrateUserSessionData(payload: AuthSessionPayload, generation: n
             } else {
                 useConfigStore.getState().mergeSystemChannels(modelCatalogChannels(catalog));
             }
+            if (Array.isArray(catalog.displayGroupOrder)) useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
         } catch (error) {
             if (isCurrentSession(generation, userId)) console.warn("模型目录后台刷新失败，保留本地配置", error);
         }
@@ -183,8 +184,12 @@ function safeScopedStorageGet(key: string) {
 }
 
 export async function refreshSystemChannels() {
+    const generation = sessionGeneration;
+    const userId = useUserStore.getState().user?.id || "";
     const catalog = await getModelCatalog();
+    if (!isCurrentSession(generation, userId)) throw new DOMException("账号已切换，请重新加载", "AbortError");
     useConfigStore.getState().mergeSystemChannels(modelCatalogChannels(catalog));
+    if (Array.isArray(catalog.displayGroupOrder)) useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
 }
 
 // 目录仅接受系统渠道模型，避免畸形响应被当成空目录写入配置。
@@ -251,6 +256,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     channelModelId: model.id,
                     channelId: channel.id,
                     modelKey: model.modelKey,
+                    sortOrder: model.sortOrder ?? 0,
                     logicalPriceTiers,
                     availability: model.availability,
                     available: model.available,
