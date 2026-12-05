@@ -139,14 +139,15 @@ type DramaCast struct {
 }
 
 type DramaEpisode struct {
-	ID             string `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID      string `json:"projectId" gorm:"size:36;uniqueIndex:idx_drama_episodes_project_number,priority:1"`
-	Number         int    `json:"number" gorm:"uniqueIndex:idx_drama_episodes_project_number,priority:2"`
-	Title          string `json:"title" gorm:"size:240"`
-	Synopsis       string `json:"synopsis" gorm:"type:text"`
-	Hook           string `json:"hook" gorm:"type:text"`
-	Cliffhanger    string `json:"cliffhanger" gorm:"type:text"`
-	ChapterIDsJSON string `json:"chapterIdsJson" gorm:"type:text"`
+	ID                string `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID         string `json:"projectId" gorm:"size:36;uniqueIndex:idx_drama_episodes_project_number,priority:1"`
+	Number            int    `json:"number" gorm:"uniqueIndex:idx_drama_episodes_project_number,priority:2"`
+	Title             string `json:"title" gorm:"size:240"`
+	Synopsis          string `json:"synopsis" gorm:"type:text"`
+	Hook              string `json:"hook" gorm:"type:text"`
+	Cliffhanger       string `json:"cliffhanger" gorm:"type:text"`
+	ChapterIDsJSON    string `json:"chapterIdsJson" gorm:"type:text"`
+	SourceWindowsJSON string `json:"-" gorm:"type:text"`
 	// SourceFormat 是本集原文的素材类型（novel / script / storyboard），空串按小说处理。
 	SourceFormat string `json:"sourceFormat" gorm:"size:16"`
 	Stage        string `json:"stage" gorm:"index;size:16"`

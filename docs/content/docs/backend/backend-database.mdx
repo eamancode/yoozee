@@ -23,6 +23,8 @@ description: 柚子后端核心持久化表与状态边界
 
 柚子迁移 109 新建 `drama_settings_presets`，以账号和方案名约束同名记录，保存制作设置与预算快照。历史项目继续读取自己的制作设置，新表由跨库迁移工具复制。
 
+柚子迁移 110 为 `drama_episodes` 增加 `source_windows_json`，按章节 ID 保存本集取材的首尾原文引句。旧记录为空时继续按原有整章范围读取。迁移保留章节原文和已有分镜。
+
 ## v1.8.6 画布升级与官方素材
 
 迁移 104 对应上游 85，增加站点级姿势库来源表 `pose_library_sources` 和条目表 `pose_library_items`。姿势图片存放在数据目录下的 `pose-library/`，数据库登记来源、署名及图片路径。

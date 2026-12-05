@@ -2,6 +2,7 @@ package production
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -131,13 +132,17 @@ type Segment struct {
 
 // SegmentShotsForVideo 按分镜规则把镜头切成剧情段，每段一次生成视频：
 //   - 段总时长不超过 limits.MaxMs（已按视频模型单次上限收紧）；单个镜头已超过上限时独占一段。
-//   - 智能与范围模式在场景切换处断开，范围模式要求当前段先达到 limits.MinMs；固定模式只按时长装箱。
+//   - 智能模式在场景切换处断开，按模型档位降低整集提交时长。
+//   - 范围模式允许短段并入前一段；固定模式只按时长装箱。
 //   - 时长不足下限或镜头过少的段，在不超上限时并入前一段。
 //   - 最后一段不足下限又并不进前一段时，从前一段末尾挪镜头过来，两段都不低于下限、不超上限才挪；
 //     挪不动就保留原样，提交时按模型档位向上取整补足时长。
-func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimits) []Segment {
+func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimits, model DurationOptions) []Segment {
 	if len(scenes) == 0 || len(durations) != len(scenes) {
 		return nil
+	}
+	if limits.Mode == SegmentAuto {
+		return autoVideoSegments(scenes, durations, limits, model)
 	}
 	span := func(start, end int) int64 {
 		var total int64
@@ -181,6 +186,44 @@ func SegmentShotsForVideo(scenes []string, durations []int64, limits SegmentLimi
 		merged[i].Title = segmentTitle(scenes[merged[i].Start:merged[i].End])
 	}
 	return merged
+}
+
+func autoVideoSegments(scenes []string, durations []int64, limits SegmentLimits, model DurationOptions) []Segment {
+	breaks := make([]bool, len(scenes))
+	var previous string
+	for index, scene := range scenes {
+		if name := NormalizeName(scene); name != "" {
+			breaks[index] = previous != "" && previous != name
+			previous = name
+		}
+	}
+	// 依次比较提交时长、分段数和短于模型下限的总时长。每个起点只检查允许的镜头数。
+	costs := make([][3]int64, len(scenes)+1)
+	next := make([]int, len(scenes))
+	for start := len(scenes) - 1; start >= 0; start-- {
+		var span int64
+		for end := start + 1; end <= min(len(scenes), start+MaxSegmentShots); end++ {
+			if end > start+1 && breaks[end-1] {
+				break
+			}
+			span += durations[end-1]
+			if end > start+1 && limits.MaxMs > 0 && span > limits.MaxMs {
+				break
+			}
+			candidate := costs[end]
+			candidate[0] += max(span, int64(SnapVideoSeconds(span, model))*1000)
+			candidate[1]++
+			candidate[2] += max(limits.MinMs-span, 0)
+			if next[start] == 0 || slices.Compare(candidate[:], costs[start][:]) <= 0 {
+				costs[start], next[start] = candidate, end
+			}
+		}
+	}
+	segments := make([]Segment, 0, costs[0][1])
+	for start := 0; start < len(scenes); start = next[start] {
+		segments = append(segments, Segment{Start: start, End: next[start], Title: segmentTitle(scenes[start:next[start]])})
+	}
+	return segments
 }
 
 // rebalanceTrailingSegment 让最后一段尽量达到下限：从前一段末尾挪最少的镜头过来。

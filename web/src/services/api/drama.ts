@@ -318,7 +318,15 @@ export type DramaJobAttempt = { taskId?: string; status: string; error?: string;
 export type DramaJobDetail = { job: DramaJob; target: string; attempts: DramaJobAttempt[] };
 
 /** reserved / episodeNumber 只在原著目录（listDramaChapters）里给出：尚未加入制作、以及使用这一章的第一集。 */
-export type DramaChapterRef = { id: string; title: string; position: number; wordCount: number; reserved?: boolean; episodeNumber?: number };
+export type DramaChapterRef = {
+    id: string;
+    title: string;
+    position: number;
+    wordCount: number;
+    reserved?: boolean;
+    episodeNumber?: number;
+    sourceWindow?: { startQuote: string; endQuote: string; revisitReason?: string };
+};
 
 export type DramaEpisodeDetail = {
     episode: DramaEpisode;

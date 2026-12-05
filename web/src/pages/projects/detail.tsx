@@ -703,10 +703,16 @@ export default function DramaStudioPage() {
                                 {detail?.episode.error ? (
                                     <div className="drama-banner is-error">
                                         <div className="drama-banner-text">
-                                            <strong>本集遇到问题</strong>
+                                            <strong>{detail.episode.stage === "script" && detail.shots.length ? "重新改编失败，已保留原稿" : "本集遇到问题"}</strong>
                                             <span>{detail.episode.error}</span>
                                         </div>
-                                        <span className="text-[var(--fs-tiny)] text-foreground/50">可在底部队列“全部重试”</span>
+                                        {detail.episode.stage === "script" && detail.shots.length ? (
+                                            <Button size="small" loading={rescript.isPending} onClick={() => rescript.mutate()}>
+                                                重新改编本集
+                                            </Button>
+                                        ) : (
+                                            <span className="text-[var(--fs-tiny)] text-foreground/50">可在底部队列“全部重试”</span>
+                                        )}
                                     </div>
                                 ) : null}
                             </div>
