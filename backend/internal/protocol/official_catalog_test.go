@@ -156,6 +156,45 @@ func TestOfficialCheaperInferenceChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialLLMTRChatProfile(t *testing.T) {
+	const filename = "llmtr-chat.yingce-plugin"
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Manifest.Contributes.Providers) != 1 {
+		t.Fatal("LLMTR package must contribute one provider")
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "llmtr-chat" || provider.BaseURL != "https://llmtr.com" || provider.Auth.Type != "bearer" {
+		t.Fatalf("LLMTR provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, filename, "llmtr-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "qwen/qwen3.8-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "qwen/qwen3.8-flash" {
+		t.Fatalf("LLMTR request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"llmtr ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "llmtr ok" {
+		t.Fatalf("LLMTR response = %#v", result)
+	}
+}
+
 func assertManifestContractMatchesPackage(t *testing.T, packageName string, manifestRaw []byte, interfaceDocs string) {
 	t.Helper()
 	start := strings.Index(interfaceDocs, manifestContractStart)

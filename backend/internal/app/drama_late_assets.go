@@ -59,7 +59,7 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob) (*model.Task, bool, er
 	if len(assets) == 0 {
 		return nil, true, nil
 	}
-	chapters, err := r.loadChapters(decodeStringList(episode.ChapterIDsJSON))
+	chapters, err := r.loadEpisodeSource(episode)
 	if err != nil {
 		return nil, false, err
 	}

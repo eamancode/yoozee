@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
-import { DEFAULT_DRAMA_STYLE_ID, findDramaStyle } from "@/lib/drama/drama-styles";
+import { DEFAULT_DRAMA_STYLE_ID, DRAMA_STYLES, findDramaStyle } from "@/lib/drama/drama-styles";
 import { decodeNovelText } from "@/lib/canvas/canvas-document";
 import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
 import { defaultChapterSelection, groupChapterEpisodes } from "@/lib/drama/chapter-selection";
@@ -17,8 +17,10 @@ import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { DEFAULT_STORYBOARD } from "@/lib/drama/storyboard";
 import {
     createDrama,
+    createDramaSettingsPreset,
     estimateDrama,
     getDramaDraft,
+    listDramaSettingsPresets,
     saveDramaDraft,
     type DramaAssetSettings,
     type DramaCapability,
@@ -26,6 +28,7 @@ import {
     type DramaMediaMode,
     type DramaModels,
     type DramaReviewMode,
+    type DramaSettingsPreset,
     type DramaSkillRef,
     type DramaSourceFormat,
     type DramaTextThinking,
@@ -109,6 +112,8 @@ export default function DramaCreatePage() {
     const [aspectRatio, setAspectRatio] = useState("9:16");
     const [episodeSeconds, setEpisodeSeconds] = useState(90);
     const [styleId, setStyleId] = useState(DEFAULT_DRAMA_STYLE_ID);
+    const [presetStyle, setPresetStyle] = useState<{ name: string; prompt: string }>();
+    const [presetName, setPresetName] = useState("");
     const [language, setLanguage] = useState(LANGUAGES[0]);
     const [reviewMode, setReviewMode] = useState<DramaReviewMode>("every");
     // 默认先只跑文本：先看剧情、镜头、设定和段提示词对不对，再决定花钱生成参考图与视频。
@@ -128,7 +133,7 @@ export default function DramaCreatePage() {
     const assets = assetDraft || defaultAssetSettings(assetCatalog.data);
     const [previewIndex, setPreviewIndex] = useState(0);
 
-    const style = findDramaStyle(styleId);
+    const style = presetStyle || findDramaStyle(styleId);
     const catalogQuery = useDramaModelCatalog();
     // 新建（不是编辑草稿）时，每步技能默认取这个用户上次的选择；上次选的已下架的步骤用系统默认并提示一次。
     const stepSkillsQuery = useDramaStepSkillCatalog();
@@ -189,6 +194,52 @@ export default function DramaCreatePage() {
         episodeMode,
         chaptersPerEpisode,
         ...(assets ? { assets } : {}),
+    };
+    const presets = useQuery({
+        queryKey: ["drama-settings-presets"],
+        queryFn: ({ signal }) => listDramaSettingsPresets(signal),
+        enabled: !draftId && Boolean(analysis?.chapters.length),
+    });
+    const savePreset = useMutation({
+        mutationFn: () => {
+            if (!assets || !resolvedModels) throw new Error("请等待参考图与模型配置加载");
+            return createDramaSettingsPreset({
+                name: presetName.trim(),
+                settings: { ...settings, assets, models: resolvedModels, referenceLimit: 0 },
+                budgetMicrocredits: Math.round((budgetCredits || 0) * 1_000_000),
+            });
+        },
+        onSuccess: () => {
+            setPresetName("");
+            void queryClient.invalidateQueries({ queryKey: ["drama-settings-presets"] });
+            message.success("方案已保存到当前账号");
+        },
+        onError: (error) => message.error(error instanceof Error ? error.message : "保存方案失败"),
+    });
+    const applyPreset = (preset: DramaSettingsPreset) => {
+        const saved = preset.settings;
+        const knownStyle = DRAMA_STYLES.find((item) => item.prompt === saved.stylePrompt && item.name === saved.styleName);
+        if (knownStyle) setStyleId(knownStyle.id);
+        setPresetStyle(knownStyle || !saved.styleName ? undefined : { name: saved.styleName, prompt: saved.stylePrompt });
+        setAspectRatio(saved.aspectRatio);
+        setEpisodeSeconds(saved.episodeSeconds);
+        setLanguage(saved.language);
+        setReviewMode(saved.reviewMode);
+        setMediaMode(saved.mediaMode);
+        setVideoContinuity(saved.videoContinuity || "tail_frame");
+        setStoryboard(saved.storyboard);
+        setAssetDraft(saved.assets);
+        setModels(saved.models);
+        setVideoResolution(saved.videoResolution);
+        setTextThinking(saved.textThinking || {});
+        setBudgetCredits(preset.budgetMicrocredits / 1_000_000);
+        if (saved.episodeMode) setChapterMode(saved.episodeMode);
+        if (saved.chaptersPerEpisode) setGroupSize(saved.chaptersPerEpisode);
+        skillDefaultsRef.current = true;
+        setPlanSkill(saved.planSkill);
+        setBibleSkill(saved.bibleSkill);
+        setScriptSkill(saved.scriptSkill);
+        setPromptSkill(saved.promptSkill);
     };
     const estimateQuery = useQuery({
         queryKey: [
@@ -553,7 +604,41 @@ export default function DramaCreatePage() {
                             ) : null}
                         </div>
                     </section>
-                    <DramaStylePicker value={styleId} onChange={setStyleId} disabled={create.isPending} />
+                    {!draftId ? (
+                        <section>
+                            <div className="drama-section-title">
+                                <h2>我的制作方案</h2>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Select
+                                    aria-label="应用制作方案"
+                                    className="min-w-48"
+                                    placeholder="应用已保存的方案"
+                                    value={undefined}
+                                    loading={presets.isFetching}
+                                    options={presets.data?.presets.map((preset) => ({ value: preset.id, label: preset.name }))}
+                                    onChange={(id: string) => {
+                                        const preset = presets.data?.presets.find((item) => item.id === id);
+                                        if (preset) applyPreset(preset);
+                                    }}
+                                />
+                                <Input className="!w-48" aria-label="制作方案名称" placeholder="方案名称" maxLength={80} value={presetName} onChange={(event) => setPresetName(event.target.value)} />
+                                <Button disabled={!presetName.trim() || !assets || !resolvedModels} loading={savePreset.isPending} onClick={() => savePreset.mutate()}>
+                                    保存当前设置
+                                </Button>
+                            </div>
+                            {presets.isError ? <p role="alert">制作方案读取失败，请刷新后重试。</p> : null}
+                        </section>
+                    ) : null}
+                    {presetStyle ? <p>当前使用方案中的画风「{presetStyle.name}」。</p> : null}
+                    <DramaStylePicker
+                        value={styleId}
+                        onChange={(id) => {
+                            setPresetStyle(undefined);
+                            setStyleId(id);
+                        }}
+                        disabled={create.isPending}
+                    />
                     <section>
                         <div className="drama-section-title">
                             <h2>文字步骤</h2>

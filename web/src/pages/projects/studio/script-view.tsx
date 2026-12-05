@@ -313,7 +313,14 @@ function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string;
     const activeChapter = chapters.find((chapter) => chapter.id === chapterId) || chapters[0];
     const activeId = activeChapter?.id || "";
     const query = useQuery({ queryKey: ["drama", projectId, "chapter", activeId], queryFn: ({ signal }) => getDramaChapter(projectId, activeId, signal), enabled: Boolean(activeId), staleTime: 300_000 });
-    const text = query.data?.chapter.sourceText || "";
+    const rawText = query.data?.chapter.sourceText || "";
+    const window = activeChapter?.sourceWindow;
+    const startQuote = window?.startQuote.trim() ?? "";
+    const endQuote = window?.endQuote.trim() ?? "";
+    const start = rawText.indexOf(startQuote);
+    const end = rawText.indexOf(endQuote);
+    const windowInvalid = Boolean(window && query.data) && (!startQuote || !endQuote || start < 0 || end < start || end + endQuote.length < start + startQuote.length || rawText.lastIndexOf(startQuote) !== start || rawText.lastIndexOf(endQuote) !== end);
+    const text = window ? (windowInvalid ? "" : rawText.slice(start, end + endQuote.length)) : rawText;
     const hit = text && quote ? locateQuote(text, quote) : -1;
     const markRef = useRef<HTMLElement>(null);
     const needleLength = hit >= 0 ? Math.min(quote.trim().length, text.length - hit) : 0;
@@ -353,14 +360,23 @@ function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string;
                     {chapters.map((chapter) => (
                         <button key={chapter.id} type="button" role="tab" aria-selected={chapter.id === activeId} onClick={() => setChapterId(chapter.id)}>
                             {chapter.title}
-                            <span>{formatCount(chapter.wordCount)} 字</span>
+                            <span>{chapter.sourceWindow ? "本集取材" : `${formatCount(chapter.wordCount)} 字`}</span>
                         </button>
                     ))}
                 </div>
+                {window?.revisitReason ? <p className="drama-source-foot">回看用途：{window.revisitReason}</p> : null}
             </header>
             <div className="drama-source-text thin-scrollbar">
                 {query.isLoading ? (
                     <div className="drama-source-empty">正在读取原文…</div>
+                ) : query.isError ? (
+                    <div className="drama-source-empty" role="alert">
+                        {query.error.message}
+                    </div>
+                ) : windowInvalid ? (
+                    <div className="drama-source-empty" role="alert">
+                        本集取材的首尾引句已无法在原文章节中唯一定位，请检查原文。
+                    </div>
                 ) : hit >= 0 ? (
                     <>
                         {text.slice(0, hit)}
@@ -371,7 +387,7 @@ function SourcePane({ projectId, chapters, quote, onEdit }: { projectId: string;
                     text
                 )}
             </div>
-            {quote && hit < 0 && text ? (
+            {windowInvalid || query.isError || query.isLoading ? null : quote && hit < 0 && text ? (
                 <footer className="drama-source-foot">当前镜头的出处不在这一章，可切换章节查看</footer>
             ) : quote ? (
                 <footer className="drama-source-foot is-hit">已高亮当前镜头的原文出处</footer>

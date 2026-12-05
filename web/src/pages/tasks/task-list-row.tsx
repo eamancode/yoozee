@@ -5,11 +5,11 @@ import { Eye, FileText, FolderKanban, Image as ImageIcon, Play, RotateCcw, Video
 import { useState } from "react";
 
 import { MediaPreview } from "@/components/media-preview";
-import { CONTENT_MODERATION_ERROR_CODE, generationErrorMessage, isContentModerationError } from "@/lib/generation-error";
+import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { canCancelGenerationTask, formatTaskKind, generationTaskCancelBlockedReason, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
-import { formatModelName, getTaskCanvasContext, isTaskFailed, statusDotClassName, taskAttentionReason, TaskBilling, TaskDate } from "./task-shared";
+import { formatModelName, getTaskCanvasContext, isTaskFailed, statusDotClassName, taskDistinctFailureDetail, TaskBilling, TaskDate } from "./task-shared";
 import { TaskVideoThumbnail } from "./task-video-thumbnail";
 import { progressFillStyle } from "@/lib/progress-fill";
 
@@ -39,6 +39,7 @@ export function TaskListRow({
     const context = getTaskCanvasContext(task, canvasById, projectNameById);
     const isActive = task.status === "queued" || task.status === "running";
     const isFailed = isTaskFailed(task);
+    const failureDetail = isFailed ? taskDistinctFailureDetail(task) : "";
     const retryDisabled = task.errorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(task.error);
     const stageLabel = generationTaskStageLabel(task);
     const showsProgress = generationTaskShowsProgress(task);
@@ -74,9 +75,9 @@ export function TaskListRow({
                         </i>
                     </div>
                 ) : null}
-                {isFailed ? (
-                    <p className="task-record-error" title={task.error ? generationErrorMessage(task.error) : undefined}>
-                        {taskAttentionReason(task)}
+                {failureDetail ? (
+                    <p className="task-record-error" title={failureDetail}>
+                        {failureDetail}
                     </p>
                 ) : null}
             </div>
