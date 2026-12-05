@@ -108,13 +108,16 @@ func Run(ctx context.Context, request ProcessRequest, bridge Bridge) error {
 	// 正常退出误报为 "file already closed"。
 	lineErr := ReadOutput(stdout)
 	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if lineErr != nil {
+		if errors.Is(lineErr, io.ErrUnexpectedEOF) && waitErr != nil {
+			return errors.Join(lineErr, waitErr)
+		}
 		return lineErr
 	}
 	if waitErr != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		return fmt.Errorf("agent runtime exited: %w", waitErr)
 	}
 	return nil
@@ -159,6 +162,7 @@ func ReadOutput(stdout io.Reader) error {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), lineLimit)
 	var lastError error
+	var settled bool
 	for scanner.Scan() {
 		var event struct {
 			Event   string `json:"event"`
@@ -171,11 +175,20 @@ func ReadOutput(stdout io.Reader) error {
 		if event.Event == "runtime_error" || event.Event == "bridge_error" {
 			lastError = errors.New(firstNonEmpty(event.Message, "Agent runtime failed"))
 		}
+		if event.Event == "settled" {
+			settled = true
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read Agent runtime output: %w", err)
 	}
-	return lastError
+	if lastError != nil {
+		return lastError
+	}
+	if !settled {
+		return fmt.Errorf("agent runtime closed before settled: %w", io.ErrUnexpectedEOF)
+	}
+	return nil
 }
 
 func BridgeCall(w http.ResponseWriter, r *http.Request, expectedToken string, handler func(context.Context, map[string]json.RawMessage) (any, error)) {
