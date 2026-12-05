@@ -2,12 +2,40 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+
+	"gorm.io/gorm"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 )
+
+// Invalid planning output is regenerated only when the user retries.
+func (s *Service) retryInvalidDramaPlan(row *model.DramaProduction) error {
+	if row.PlanDone {
+		return nil
+	}
+	job, err := s.repo.LatestDramaJob(row.ProjectID, model.DramaJobPlan, "")
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil || job.Status != model.DramaJobFailed {
+		return err
+	}
+	var payload dramaPlanPayload
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil || !payload.InvalidOutput || payload.Start != row.PlanCursor {
+		return nil
+	}
+	payload.InvalidOutput = false
+	raw, _ := json.Marshal(payload)
+	previousTask := job.TaskID
+	job.PayloadJSON, job.Status, job.TaskID, job.Error = string(raw), model.DramaJobQueued, "", ""
+	job.StartedAt, job.FinishedAt, job.CostMicrocredits = nil, nil, 0
+	job.Attempt++
+	return s.repo.BindDramaJobTask(job, model.DramaJobFailed, previousTask)
+}
 
 func dramaSourceWindows(episode *model.DramaEpisode) (map[string]production.SourceWindow, error) {
 	var windows map[string]production.SourceWindow

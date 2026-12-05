@@ -240,12 +240,30 @@ func TestDramaPlanPersistsEpisodeSourceWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := dramaRun{s: svc, project: &summary.Project, production: row}
+	badPlan := `{"mode":"text","text":"{\"episodes\":[{\"chapters\":[1],\"synopsis\":\"前段\"},{\"chapters\":[1],\"synopsis\":\"后段\"}]}"}`
+	job := &model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}
+	issue, ok := run.applyPlan(job, &model.Task{ResultJSON: badPlan}).(*dramaResultIssue)
+	if !ok || !strings.Contains(issue.message, "缺少首尾原文引句") || run.production.PlanCursor != 0 {
+		t.Fatalf("invalid plan must pause as invalid output without moving the cursor: %+v", issue)
+	}
+	job.ID, job.ProjectID, job.Kind = newID(), summary.Project.ID, model.DramaJobPlan
+	job.Status, job.TaskID = model.DramaJobFailed, "already-settled-text-task"
+	if err := fake.db.Create(job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.retryInvalidDramaPlan(row); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := svc.repo.LatestDramaJob(summary.Project.ID, model.DramaJobPlan, "")
+	if err != nil || pending.Status != model.DramaJobQueued || pending.TaskID != "" || pending.Attempt != 1 {
+		t.Fatalf("explicit retry must queue a new result for the same cursor: %+v, %v", pending, err)
+	}
 	plan := `{"episodes":[{"title":"避雨","chapters":[1],"synopsis":"在后街躲雨","sourceWindows":{"1":{"startQuote":"林深从后街跑进雨里。","endQuote":"阿婆把热橙汁递给林深。"}}},{"title":"回访","chapters":[1],"synopsis":"五年后","sourceWindows":{"1":{"startQuote":"五年后电梯门打开。","endQuote":"林深拿着报告走出电梯。"}}}]}`
 	result, err := json.Marshal(map[string]string{"mode": "text", "text": plan})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run.applyPlan(&model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}, &model.Task{ResultJSON: string(result)}); err != nil {
+	if err := run.applyPlan(pending, &model.Task{ResultJSON: string(result)}); err != nil {
 		t.Fatal(err)
 	}
 	episodes, err := svc.repo.DramaEpisodes(summary.Project.ID)
@@ -291,6 +309,10 @@ func TestDramaRewriteFailureKeepsOriginalShotsAndSegments(t *testing.T) {
 	queued, err := svc.RescriptDramaEpisode("usr-drama", projectID, episodeID)
 	if err != nil || queued.Episode.Stage != model.DramaEpisodeScript || len(queued.Shots) != len(before.Shots) {
 		t.Fatalf("queued rewrite lost original shots: %+v, %v", queued.Episode, err)
+	}
+	repeated, err := svc.RescriptDramaEpisode("usr-drama", projectID, episodeID)
+	if err != nil || repeated.Episode.Revision != queued.Episode.Revision {
+		t.Fatalf("a repeated request must not discard the queued rewrite: %+v, %v", repeated.Episode, err)
 	}
 	runDramaTicks(t, svc, projectID, 10)
 	after, err := svc.DramaEpisodeDetail("usr-drama", projectID, episodeID)

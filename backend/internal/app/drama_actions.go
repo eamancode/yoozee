@@ -264,15 +264,14 @@ func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeI
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	if episode.Stage == model.DramaEpisodeScript && episode.Error == "" {
-		return s.DramaEpisodeDetail(userID, projectID, episodeID)
-	}
-	applied, err := s.repo.StartDramaScriptRewrite(*episode)
-	if err != nil {
-		return DramaEpisodeDetail{}, err
-	}
-	if !applied {
-		return DramaEpisodeDetail{}, NewAppError(409, "本集内容已修改，请刷新后重新改编")
+	if episode.Stage != model.DramaEpisodeScript || episode.Error != "" {
+		applied, err := s.repo.StartDramaScriptRewrite(*episode)
+		if err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		if !applied {
+			return DramaEpisodeDetail{}, NewAppError(409, "本集内容已修改，请刷新后重新改编")
+		}
 	}
 	if err := s.requestDramaWork(productionRow); err != nil {
 		return DramaEpisodeDetail{}, err
@@ -861,6 +860,9 @@ func (s *Service) RetryFailedDrama(userID, projectID string) (map[string]any, er
 		if err := s.repo.UpdateDramaSegmentFields(seg.ID, fields); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.retryInvalidDramaPlan(p); err != nil {
+		return nil, err
 	}
 	if err := s.repo.RetryDramaResultJobs(project.ID); err != nil {
 		return nil, err
