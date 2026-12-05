@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 
@@ -82,6 +83,9 @@ func cloudAgentMediaDraftConfiguration(a cloudAgentMediaArgs, doc map[string]any
 			return nil, options, BadAuthRequest("草稿模型选择无效，未提交生成任务")
 		}
 	}
+	if seconds := options.DurationSeconds; seconds != nil && !a.ConfigurationChange.includes("durationSeconds") && (*seconds != math.Trunc(*seconds) || *seconds >= float64(math.MaxInt)) {
+		return nil, options, BadAuthRequest("此 Agent 的视频时长需要使用整数秒，请先修改草稿配置")
+	}
 	return selection, options, nil
 }
 
@@ -99,7 +103,7 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 		}
 	}
 	if options.DurationSeconds != nil && !a.ConfigurationChange.includes("durationSeconds") {
-		a.Duration = *options.DurationSeconds
+		a.Duration = int(*options.DurationSeconds)
 	}
 	if options.GenerateAudio != nil && !a.ConfigurationChange.includes("videoGenerateAudio") {
 		a.VideoGenerateAudio = options.GenerateAudio
