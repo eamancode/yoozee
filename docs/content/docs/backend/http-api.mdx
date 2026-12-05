@@ -343,6 +343,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 任务摘要（任务列表）的 `billing` 是 `{ amountMicrocredits, actualAmountMicrocredits?, status }`：`amountMicrocredits` 是建单时的预授权额，计费单结算后带 `actualAmountMicrocredits`（实扣；Token 计费按实际用量补扣或退回后的金额），任务卡结算后显示实扣、与预授权不同时附上预授权。
 
+失败任务的摘要可带 `error`，其中地址、上游请求标识和敏感信息沿用详情接口的脱敏规则。只有通用状态时，任务列表与网格保留状态标签。
+
 多轮文本任务（逐轮续写：剧本优化、场次色卡、提取资产、按小节生成分镜、改戏类等，一个任务一张计费单、一轮调一次上游）的计费口径：
 
 - 结算按这张单下全部成功的计费上游调用：Token 计费逐次按订单单价计价（各自向上取整，和单轮一样）再相加，订单的 `inputTokens` / `cachedTokens` / `outputTokens` 是各次合计；按次计费按成功调用次数 × 单次金额。只有一次调用的任务金额与原来完全一致。视频仍按同订单最新的成功用量（轮询）或公式快照，不累加。

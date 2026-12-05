@@ -2,7 +2,7 @@ import { Coins } from "lucide-react";
 
 import { formatCredits } from "@/constant/credits";
 import { CONTENT_MODERATION_ERROR_CODE, generationErrorMessage, isContentModerationError } from "@/lib/generation-error";
-import { mediaDeliverySummary } from "@/lib/generation-task-display";
+import { generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
 import { taskBillingCharge, type GenerationTask, type TaskStatus } from "@/services/api/task-center";
 import { modelDisplayName, type AiConfig } from "@/stores/use-config-store";
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -25,6 +25,14 @@ export function taskAttentionReason(task: GenerationTask) {
     if (task.errorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(task.error)) return "内容审核未通过，请修改输入后新建任务";
     if (task.error) return generationErrorMessage(task.error);
     return task.stage || "生成失败，打开详情查看原因";
+}
+
+export function taskDistinctFailureDetail(task: GenerationTask) {
+    const reason = taskAttentionReason(task).trim();
+    if (reason === task.status || reason === generationTaskStatusLabel(task)) return "";
+    if (task.status === "cancelled" && !task.providerCancelStatus && task.billing?.status !== "refunded") return "";
+    if (task.status === "failed" && !task.error && !task.mediaStage && !task.stage && task.errorCode !== CONTENT_MODERATION_ERROR_CODE) return "";
+    return reason;
 }
 
 export function providerCancelStatusLabel(task: GenerationTask) {
