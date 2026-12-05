@@ -28,7 +28,15 @@ export function canvasNodeCanResyncTask(metadata: CanvasNodeMetadata | undefined
 /** 查询/消费异常不是任务终态。只标记恢复诊断，不覆盖成功结果或新的任务绑定。 */
 export function markCanvasTaskRecoveryUnconfirmed(node: CanvasNodeData, expectedTaskId: string | undefined, detail: string): CanvasNodeData {
     if (node.metadata?.status === "success" || node.metadata?.taskId !== expectedTaskId) return node;
+    if (expectedTaskId === undefined) {
+        if (node.metadata?.status !== "loading") return node;
+        return { ...node, metadata: { ...resetGenerationTaskMetadata(node.metadata, "error"), errorDetails: detail } };
+    }
     return { ...node, metadata: { ...node.metadata, errorDetails: detail } };
+}
+
+export function isInterruptedCanvasPreparation(node: CanvasNodeData) {
+    return node.metadata?.status === "loading" && node.metadata.taskStage === "正在准备参考素材" && !node.metadata.taskId && !node.metadata.agentGenerationContinuation;
 }
 
 // 失败节点再次提交前必须移除旧任务绑定，否则批次调度会把它误判为仍在处理。

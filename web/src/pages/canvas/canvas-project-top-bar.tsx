@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Clapperboard, CloudDownload, CopyPlus, Focus, FolderKanban, Home, LayoutGrid, Workflow, LoaderCircle, Menu, PanelsLeftBottom, Pencil, Plus, Redo2, Save, Search, Share2, Trash2, Undo2, Upload } from "lucide-react";
+import { Clapperboard, CloudDownload, CopyPlus, Focus, FolderKanban, Home, ImagePlus, LayoutGrid, Workflow, LoaderCircle, Menu, PanelsLeftBottom, Pencil, Plus, Redo2, Save, Search, Share2, Trash2, Undo2, Upload } from "lucide-react";
 import { Button, Dropdown } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 
@@ -35,6 +35,7 @@ type CanvasTopBarProps = {
     onImportImage: () => void;
     onImportLibTV: () => void;
     onImportTapNow: () => void;
+    onImportJimeng: () => void;
     onUndo: () => void;
     onRedo: () => void;
     onShare: () => void;
@@ -65,6 +66,7 @@ export function CanvasTopBar({
     onImportImage,
     onImportLibTV,
     onImportTapNow,
+    onImportJimeng,
     onUndo,
     onRedo,
     onShare,
@@ -216,6 +218,7 @@ export function CanvasTopBar({
                                 items: [
                                     { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
                                     { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
+                                    { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },
                                 ],
                             }}
                         >
