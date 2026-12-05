@@ -98,7 +98,11 @@ export function readNodeGenerationSpec(node: Pick<CanvasNodeData, "type" | "meta
     const mode = canvasGenerationMode(node.type);
     if (!mode) return undefined;
     const metadata = (node.metadata || {}) as Record<string, unknown>;
-    const stored = metadata.generationSpec ? validateGenerationSpec(metadata.generationSpec) : undefined;
+    const rawStored = metadata.generationSpec as Partial<GenerationSpec> | undefined;
+    // Older Agent drafts sometimes persisted only the options object.
+    const partial = rawStored && typeof rawStored === "object" && !Array.isArray(rawStored) && rawStored.version === undefined;
+    const legacyOptions = partial ? rawStored.options : undefined;
+    const stored = rawStored && !partial ? validateGenerationSpec(rawStored) : undefined;
     const options: Record<string, unknown> = { ...stored?.options };
     // generationSpec is the canonical contract once present. Legacy node fields are only
     // read for migration, otherwise a stale compatibility mirror can silently overwrite
@@ -106,11 +110,17 @@ export function readNodeGenerationSpec(node: Pick<CanvasNodeData, "type" | "meta
     if (!stored) {
         for (const field of GENERATION_OPTION_FIELDS) {
             if (!(field.modes as readonly string[]).includes(mode)) continue;
-            if (!(field.node in metadata)) continue;
-            const value = metadata[field.node];
+            const value = field.node in metadata ? metadata[field.node] : legacyOptions?.[field.name as keyof Options];
             if (value === undefined || value === null || (value === "" && field.name !== "audioVoice")) delete options[field.name];
             else options[field.name] = optionValue(value, field.kind, field.node);
         }
+    } else if (mode === "video" && !Object.prototype.hasOwnProperty.call(options, "durationSeconds")) {
+        // A valid generationSpec written by an older Agent may omit duration
+        // while the compatibility mirror still carries the user's choice.
+        // Migrate only this field so other flat mirrors cannot override the
+        // canonical contract.
+        const legacyDuration = metadata.seconds;
+        if (legacyDuration !== undefined && legacyDuration !== null && legacyDuration !== "") options.durationSeconds = optionValue(legacyDuration, "number", "seconds");
     }
     const modelSelection =
         stored?.modelSelection ||
