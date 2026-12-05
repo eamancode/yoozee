@@ -203,7 +203,7 @@ func validatePresetAssets(assets, normalized production.AssetSettings) error {
 	if assets.Resolution != normalized.Resolution || assets.PropResolution != normalized.PropResolution || assets.SceneResolution != normalized.SceneResolution {
 		return BadAuthRequest("设置方案的参考图分辨率无效")
 	}
-	if utf8.RuneCountInString(assets.CharacterPrompt) > 4000 || utf8.RuneCountInString(assets.ScenePrompt) > 4000 || utf8.RuneCountInString(assets.PropPrompt) > 4000 {
+	if utf8.RuneCountInString(assets.CharacterPrompt) > 4000 || utf8.RuneCountInString(assets.ScenePrompt) > 4000 {
 		return BadAuthRequest("单份参考图提示词不能超过 4000 字")
 	}
 	if utf8.RuneCountInString(assets.SourceSkillID) > 64 || utf8.RuneCountInString(assets.SourceSkillName) > 120 || utf8.RuneCountInString(assets.SourcePath) > 240 {
