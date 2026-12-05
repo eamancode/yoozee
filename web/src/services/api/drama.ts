@@ -561,6 +561,16 @@ export function getDramaStepSkills() {
     return http.get<DramaStepSkillCatalog>("/dramas/step-skills");
 }
 
+export type DramaSettingsPreset = { id: string; name: string; settings: DramaSettings; budgetMicrocredits: number };
+
+export function listDramaSettingsPresets(signal?: AbortSignal) {
+    return http.get<{ presets: DramaSettingsPreset[] }>("/dramas/settings-presets", { signal });
+}
+
+export function createDramaSettingsPreset(input: { name: string; settings: DramaSettings; budgetMicrocredits: number }) {
+    return http.post<DramaSettingsPreset>("/dramas/settings-presets", input);
+}
+
 export function estimateDrama(input: { chapterCount: number; wordCount: number; settings: Partial<DramaSettings>; episodeMode?: DramaEpisodeMode }, signal?: AbortSignal) {
     return http.post<DramaEstimate>("/dramas/estimate", input, { signal });
 }

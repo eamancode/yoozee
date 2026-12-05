@@ -53,6 +53,7 @@ func bindDramaJSON(c *gin.Context, target any) error {
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerDramaSettingsPresetRoutes(r, svc)
 	r.GET("/dramas", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		page, err := parsePositiveQueryInt(c.Query("page"), 1)
 		if err != nil {

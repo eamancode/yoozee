@@ -20,7 +20,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const CurrentSchemaVersion int64 = 108
+const CurrentSchemaVersion int64 = 109
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -406,6 +406,9 @@ var schemaMigrations = []migration{
 		return nil
 	}},
 	{version: 108, name: "drama_cast_styles_import", checksum: "sha256:drama-cast-styles-import-v94", apply: migrateDramaCastStylesImport},
+	{version: 109, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-yoozee-v109", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DramaSettingsPreset{})
+	}},
 }
 
 var yingceSchemaMigrations = []migration{
