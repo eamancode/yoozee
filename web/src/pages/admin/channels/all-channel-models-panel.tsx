@@ -8,8 +8,7 @@ import { ModelIcon } from "@/components/model-picker";
 import { Select } from "@/components/ui/base/select";
 import { type ModelProtocolDefinition } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
-import { listAdminAllChannelModels, setAdminChannelModelEnabled, updateAdminAllChannelModels, type AdminChannelModelHealth, type AdminChannelModelListItem, type BatchChannelModelUpdate } from "@/services/api/wallet";
-import { cn } from "@/lib/utils";
+import { listAdminAllChannelModels, setAdminChannelModelEnabled, type AdminChannelModelHealth, type AdminChannelModelListItem } from "@/services/api/wallet";
 import { useAdminContext } from "../admin-context";
 import type { ModelChannel } from "@/stores/use-config-store";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
@@ -67,11 +66,6 @@ export function AllChannelModelsPanel({
     const [protocols, setProtocols] = useState<ModelProtocolDefinition[]>([]);
     const [protocolLoading, setProtocolLoading] = useState(true);
     const [protocolError, setProtocolError] = useState("");
-    // 拖动模型行时浮出已有分组，放到哪个分组就更新哪个模型的展示名（一级目录）。
-    const [dragItems, setDragItems] = useState<AdminChannelModelListItem[]>([]);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const [hoverGroup, setHoverGroup] = useState("");
-    const [movingGroup, setMovingGroup] = useState("");
     const [orderOpen, setOrderOpen] = useState(false);
     const [sortingGroup, setSortingGroup] = useState("");
     const groupOrder = useConfigStore((state) => state.config.displayGroupOrder);
@@ -107,49 +101,16 @@ export function AllChannelModelsPanel({
                 }
                 const result = await saveModelGroupOrder([...groupNames, group]);
                 useConfigStore.getState().updateConfig("displayGroupOrder", result.order);
-                setSelectedIds([]);
                 updateFilter({ displayGroup: group });
                 message.success("分组已创建");
             },
         });
     };
 
-    const startDrag = (event: React.DragEvent, item: AdminChannelModelListItem) => {
-        const picked = selectedIds.includes(item.id) && selectedIds.length > 1 ? items.filter((entry) => selectedIds.includes(entry.id)) : [item];
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", item.id);
-        setDragItems(picked);
+    const refreshSavedModels = async () => {
+        setRetry((value) => value + 1);
+        await onChanged();
     };
-
-    const endDrag = () => {
-        setDragItems([]);
-        setHoverGroup("");
-    };
-
-    const moveItemsToGroup = async (targetItems: AdminChannelModelListItem[], group: string) => {
-        if (targetItems.length === 0 || movingGroup) return;
-        setMovingGroup(group);
-        try {
-            const updates: BatchChannelModelUpdate[] = targetItems.map((item) => ({
-                modelId: item.id,
-                priceVersion: item.priceVersion,
-                capabilityVersion: item.capabilityVersion ?? 0,
-                updatedAt: item.updatedAt,
-                changes: { displayName: group },
-            }));
-            await updateAdminAllChannelModels(updates);
-            message.success(`已把 ${targetItems.length} 个模型移到「${group}」`);
-            endDrag();
-            setSelectedIds([]);
-            await refreshSavedModels();
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "移动分组失败");
-        } finally {
-            setMovingGroup("");
-        }
-    };
-
-    const moveToGroup = (group: string) => moveItemsToGroup(dragItems, group);
 
     const updateFilter = (patch: Record<string, string>) => {
         setSearchParams(
@@ -322,8 +283,7 @@ export function AllChannelModelsPanel({
                     size="small"
                     type={!groupFilter ? "primary" : "default"}
                     onClick={() => {
-                        setSelectedIds([]);
-                        updateFilter({ displayGroup: "" });
+                                updateFilter({ displayGroup: "" });
                     }}
                 >
                     全部分组 ({items.length})
@@ -334,8 +294,7 @@ export function AllChannelModelsPanel({
                         size="small"
                         type={groupFilter === group ? "primary" : "default"}
                         onClick={() => {
-                            setSelectedIds([]);
-                            updateFilter({ displayGroup: group });
+                                        updateFilter({ displayGroup: group });
                         }}
                     >
                         {group} ({items.filter((item) => (item.displayName?.trim() || "未分类") === group).length})
@@ -393,51 +352,16 @@ export function AllChannelModelsPanel({
                 toolbarActive={hasFilters}
                 onReset={() => updateFilter({ q: "", capability: "", modelStatus: "", modelChannel: "", displayGroup: "" })}
                 trailing={<span className="text-xs text-foreground/50 tabular-nums">{loading ? "读取中…" : `${filtered.length} 个模型 · ${enabledCount} 个可用`}</span>}
-                batchActions={
-                    <AdminBatchBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
-                        <Select
-                            aria-label="批量移动到一级目录"
-                            className="w-44"
-                            showSearch
-                            optionFilterProp="label"
-                            placeholder={movingGroup ? "移动中…" : "移动到分组"}
-                            value={undefined}
-                            disabled={loading || Boolean(loadError) || Boolean(movingGroup)}
-                            options={groupNames.map((group) => ({ label: group, value: group }))}
-                            onChange={(value) =>
-                                void moveItemsToGroup(
-                                    items.filter((item) => selectedIds.includes(item.id)),
-                                    String(value),
-                                )
-                            }
-                        />
-                    </AdminBatchBar>
-                }
                 table={{
                     className: "app-data-table",
                     rowKey: "id",
                     size: "small",
                     loading,
-                    rowSelection: {
-                        selectedRowKeys: selectedIds,
-                        preserveSelectedRowKeys: true,
-                        onChange: (keys) => {
-                            const next = keys.map(String);
-                            if (next.length > 100) message.warning("单次最多选择 100 个模型");
-                            setSelectedIds(next.slice(0, 100));
-                        },
-                    },
                     tableLayout: "fixed",
                     columns,
                     dataSource: paged,
                     pagination: false,
                     scroll: { x: 1440 },
-                    onRow: (item) => ({
-                        draggable: true,
-                        onDragStart: (event) => startDrag(event, item),
-                        onDragEnd: endDrag,
-                        title: "拖动到右下角分组即可归类",
-                    }),
                 }}
                 empty={
                     loadError ? (
@@ -464,35 +388,6 @@ export function AllChannelModelsPanel({
                     />
                 }
             />
-            {dragItems.length > 0 ? (
-                <div className="fixed bottom-6 right-6 z-[60] flex max-h-[60vh] w-64 flex-col gap-2 overflow-auto rounded-lg border bg-background p-3 shadow-lg" role="dialog" aria-label="移动到一级目录">
-                    <div className="model-group-dock-title">
-                        移动到一级目录 · <strong>{dragItems.length}</strong> 个模型
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 overflow-auto">
-                        {groupNames.map((group) => (
-                            <button
-                                key={group}
-                                type="button"
-                                className={cn("rounded-full border border-dashed px-2 py-1 text-xs", hoverGroup === group && "border-solid border-primary bg-primary/10 text-primary")}
-                                disabled={Boolean(movingGroup)}
-                                onDragOver={(event) => {
-                                    event.preventDefault();
-                                    setHoverGroup(group);
-                                }}
-                                onDragLeave={() => setHoverGroup((current) => (current === group ? "" : current))}
-                                onDrop={(event) => {
-                                    event.preventDefault();
-                                    void moveToGroup(group);
-                                }}
-                            >
-                                {movingGroup === group ? "保存中…" : group}
-                            </button>
-                        ))}
-                    </div>
-                    <div className="model-group-dock-hint">拖到目录上松开；按住 Shift 可多选后一起拖</div>
-                </div>
-            ) : null}
             {sortingGroup && <GroupModelOrderDialog group={sortingGroup} onClose={() => setSortingGroup("")} onSaved={refreshSavedModels} />}
             <ModelGroupOrderDialog
                 open={orderOpen}
