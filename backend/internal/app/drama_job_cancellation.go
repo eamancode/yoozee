@@ -54,7 +54,7 @@ func dramaJobNotQueued() error {
 func restoreDramaSlotAfterWithdrawal(repo *repository.Repository, job *model.DramaJob) error {
 	var payload dramaRevisionPayload
 	switch job.Kind {
-	case model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo, model.DramaJobCastImage, model.DramaJobScript:
+	case model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo, model.DramaJobCastImage, model.DramaJobScript, model.DramaJobRender:
 		if job.PayloadJSON != "" {
 			if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
 				return err
@@ -95,12 +95,16 @@ func restoreDramaSlotAfterWithdrawal(repo *repository.Repository, job *model.Dra
 			_, err = repo.UpdateDramaCastRevision(cast.ID, cast.Revision, map[string]any{"image_status": model.DramaMediaSkipped})
 		}
 		return err
-	case model.DramaJobScript:
+	case model.DramaJobScript, model.DramaJobRender:
 		episode, err := repo.DramaEpisode(job.ProjectID, job.EpisodeID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
-		if err == nil && episode.Stage == model.DramaEpisodeScript && (job.PayloadJSON == "" || payload.Revision == episode.Revision) {
+		stage := model.DramaEpisodeScript
+		if job.Kind == model.DramaJobRender {
+			stage = model.DramaEpisodeRender
+		}
+		if err == nil && episode.Stage == stage && (job.PayloadJSON == "" || payload.Revision == episode.Revision) {
 			_, err = repo.UpdateDramaEpisodeIfRevision(episode.ID, episode.Revision, map[string]any{"error": dramaJobCancellationMessage})
 		}
 		return err

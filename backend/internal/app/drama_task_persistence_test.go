@@ -34,6 +34,25 @@ func TestCancelQueuedDramaJobLeavesRunningTasksUntouched(t *testing.T) {
 	}
 }
 
+func TestCancelQueuedDramaRenderStopsAutomaticRequeue(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	episode := model.DramaEpisode{ID: newID(), ProjectID: project, Number: 9, Stage: model.DramaEpisodeRender, Revision: 1}
+	job := model.DramaJob{ID: newID(), ProjectID: project, EpisodeID: episode.ID, Kind: model.DramaJobRender, Status: model.DramaJobQueued, PayloadJSON: encodeDramaRevision(episode.Revision)}
+	for _, row := range []any{&episode, &job} {
+		if err := fake.db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.CancelQueuedDramaJob("usr-drama", project, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := svc.repo.DramaEpisode(project, episode.ID)
+	if err != nil || stored.Stage != model.DramaEpisodeRender || stored.Error != dramaJobCancellationMessage {
+		t.Fatalf("withdrawn automatic render can be requeued: %+v, %v", stored, err)
+	}
+}
+
 // 派发期间作业被取消：任务与作业绑定在同一事务里，绑定落空时任务一起回滚，不留下无人认领的任务。
 func TestPersistDramaTaskRollsBackWhenJobChanged(t *testing.T) {
 	svc, fake := newDramaTestService(t)
