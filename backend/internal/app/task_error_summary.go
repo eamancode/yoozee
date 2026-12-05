@@ -2,6 +2,7 @@ package app
 
 import (
 	"regexp"
+	"strings"
 
 	"yingce/backend/internal/model"
 )
@@ -17,7 +18,7 @@ var taskErrorBareSecret = regexp.MustCompile(`(?i)\bbearer\s+[^\s"',;]+|\bsk-[a-
 // 再去掉带标记的凭据（authorization、cookie、x-goog-api-key、api_key…）、URL 和裸露的密钥 / 令牌，截到 300 字。
 // 不是失败状态、没有原因时为空；原始错误只在任务详情的执行诊断里给有权限的人看。
 func taskListError(task model.Task) string {
-	if task.Status != model.TaskStatusFailed || task.Error == "" {
+	if task.Status != model.TaskStatusFailed || strings.TrimSpace(task.Error) == "" {
 		return ""
 	}
 	return truncateRunes(taskErrorBareSecret.ReplaceAllString(redactDiagnosticText(userFacingTaskError(task.Error), 4*taskListErrorLimit), "[REDACTED]"), taskListErrorLimit)
