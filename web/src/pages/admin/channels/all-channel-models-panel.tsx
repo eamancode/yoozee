@@ -283,7 +283,7 @@ export function AllChannelModelsPanel({
                     size="small"
                     type={!groupFilter ? "primary" : "default"}
                     onClick={() => {
-                                updateFilter({ displayGroup: "" });
+                        updateFilter({ displayGroup: "" });
                     }}
                 >
                     全部分组 ({items.length})
@@ -294,7 +294,7 @@ export function AllChannelModelsPanel({
                         size="small"
                         type={groupFilter === group ? "primary" : "default"}
                         onClick={() => {
-                                        updateFilter({ displayGroup: group });
+                            updateFilter({ displayGroup: group });
                         }}
                     >
                         {group} ({items.filter((item) => (item.displayName?.trim() || "未分类") === group).length})
