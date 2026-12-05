@@ -36,7 +36,7 @@ func newJimengMediaTestService(t *testing.T, importPerMinute int) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: model.RuntimePolicySettingKey, ValueJSON: string(encoded)}); err != nil {
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: runtimePolicySettingKey, ValueJSON: string(encoded)}); err != nil {
 		t.Fatal(err)
 	}
 	return svc
