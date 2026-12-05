@@ -486,8 +486,9 @@ func (r *dramaRun) enqueue(kind, episodeID, shotID, castID string, priority int,
 }
 
 type dramaPlanPayload struct {
-	Start int `json:"start"`
-	End   int `json:"end"`
+	Start         int  `json:"start"`
+	End           int  `json:"end"`
+	InvalidOutput bool `json:"invalidOutput,omitempty"`
 }
 
 // plan 根据业务对象的当前状态推导需要的工作；它是幂等的，重复执行只会跳过已排队项。
@@ -1075,7 +1076,10 @@ func (r *dramaRun) applyPlan(job *model.DramaJob, task *model.Task) error {
 	}
 	planned, err := production.ParsePlan(text, batch)
 	if err != nil {
-		return fmt.Errorf("分集规划解析失败：%w", err)
+		payload.InvalidOutput = true
+		raw, _ := json.Marshal(payload)
+		job.PayloadJSON = string(raw)
+		return &dramaResultIssue{message: "分集规划结果无效：" + err.Error()}
 	}
 	next, err := r.s.repo.MaxDramaEpisodeNumber(r.project.ID)
 	if err != nil {
