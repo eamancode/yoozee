@@ -114,6 +114,8 @@ func TestRecoveredMigrationLedgerPreservesHistory(t *testing.T) {
 		{106, "drama_draft_form", "sha256:drama-draft-form-v90-20261106"},
 		{107, "drama_reference_controls", "sha256:drama-reference-controls-v92"},
 		{108, "drama_cast_styles_import", "sha256:drama-cast-styles-import-v94"},
+		{109, "drama_settings_presets", "sha256:drama-settings-presets-yoozee-v109"},
+		{110, "drama_episode_source_windows", "sha256:drama-episode-source-windows-yoozee-v110"},
 	}
 	if len(expected) != len(schemaMigrations) {
 		t.Fatalf("migration count %d, want %d", len(schemaMigrations), len(expected))

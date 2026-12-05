@@ -225,6 +225,83 @@ func TestDramaChapterGroupingCreatesEpisodesWithoutPlanning(t *testing.T) {
 	}
 }
 
+func TestDramaPlanPersistsEpisodeSourceWindows(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	first := "林深从后街跑进雨里。阿婆把热橙汁递给林深。"
+	second := "五年后电梯门打开。林深拿着报告走出电梯。"
+	raw := first + "\n" + second
+	settings := DramaSettings{MediaMode: DramaMediaManual, Models: fakeDramaModels}
+	summary, err := svc.CreateDrama("usr-drama", CreateDramaRequest{Name: "分集取材", Settings: settings, Chapters: []DramaChapterInput{{Title: "第一章", Text: raw}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := svc.repo.DramaProduction(summary.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := dramaRun{s: svc, project: &summary.Project, production: row}
+	plan := `{"episodes":[{"title":"避雨","chapters":[1],"synopsis":"在后街躲雨","sourceWindows":{"1":{"startQuote":"林深从后街跑进雨里。","endQuote":"阿婆把热橙汁递给林深。"}}},{"title":"回访","chapters":[1],"synopsis":"五年后","sourceWindows":{"1":{"startQuote":"五年后电梯门打开。","endQuote":"林深拿着报告走出电梯。"}}}]}`
+	result, err := json.Marshal(map[string]string{"mode": "text", "text": plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.applyPlan(&model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}, &model.Task{ResultJSON: string(result)}); err != nil {
+		t.Fatal(err)
+	}
+	episodes, err := svc.repo.DramaEpisodes(summary.Project.ID)
+	if err != nil || len(episodes) != 2 {
+		t.Fatalf("split chapter must produce two episodes: %v", err)
+	}
+	for index, want := range []string{first, second} {
+		episode := &episodes[index]
+		chapters, err := run.loadEpisodeSource(episode)
+		if err != nil || len(chapters) != 1 || chapters[0].Text != want {
+			t.Fatalf("episode %d source = %+v, err = %v", index+1, chapters, err)
+		}
+		detail, err := svc.DramaEpisodeDetail("usr-drama", summary.Project.ID, episode.ID)
+		if err != nil || len(detail.Chapters) != 1 || detail.Chapters[0].SourceWindow == nil {
+			t.Fatalf("episode %d lacks review anchors: %+v, err = %v", index+1, detail.Chapters, err)
+		}
+	}
+	original, err := run.loadChapters(nil)
+	if err != nil || len(original) != 1 || original[0].Text != raw {
+		t.Fatalf("original chapter changed: %v", err)
+	}
+	if len(fake.requests) > 0 {
+		t.Fatalf("plan applied without dispatch, got %d upstream jobs", len(fake.requests))
+	}
+}
+
+func TestDramaRewriteFailureKeepsOriginalShotsAndSegments(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	projectID := createTestDramaWithMedia(t, svc, DramaReviewEvery, DramaMediaManual).Project.ID
+	runDramaTicks(t, svc, projectID, 20)
+	episodes, err := svc.repo.DramaEpisodes(projectID)
+	if err != nil || len(episodes) == 0 {
+		t.Fatalf("episodes: %v", err)
+	}
+	episodeID := episodes[0].ID
+	before, err := svc.DramaEpisodeDetail("usr-drama", projectID, episodeID)
+	if err != nil || len(before.Shots) == 0 || len(before.Segments) == 0 {
+		t.Fatalf("expected completed original script and segments: %v", err)
+	}
+	fake.fail = func(req CreateTaskRequest) bool {
+		return req.Type == "canvas_text" && strings.Contains(req.Prompt, "【对应原文】")
+	}
+	queued, err := svc.RescriptDramaEpisode("usr-drama", projectID, episodeID)
+	if err != nil || queued.Episode.Stage != model.DramaEpisodeScript || len(queued.Shots) != len(before.Shots) {
+		t.Fatalf("queued rewrite lost original shots: %+v, %v", queued.Episode, err)
+	}
+	runDramaTicks(t, svc, projectID, 10)
+	after, err := svc.DramaEpisodeDetail("usr-drama", projectID, episodeID)
+	if err != nil || after.Episode.Error == "" || len(after.Shots) != len(before.Shots) || len(after.Segments) != len(before.Segments) {
+		t.Fatalf("failed rewrite lost original materials: %+v, %v", after.Episode, err)
+	}
+	if after.Shots[0].ID != before.Shots[0].ID || after.Segments[0].ID != before.Segments[0].ID || fake.byKind["video"] != 0 {
+		t.Fatal("failed rewrite changed the original script, segments or video queue")
+	}
+}
+
 func TestDramaPipelineRunsNovelToFinalCutWithSampleGate(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	project := createTestDrama(t, svc, DramaReviewSample).Project.ID

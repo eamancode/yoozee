@@ -582,9 +582,17 @@ func (s *Service) DramaEpisodeDetail(userID string, projectID string, episodeID 
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
+	windows, err := dramaSourceWindows(episode)
+	if err != nil {
+		return DramaEpisodeDetail{}, err
+	}
 	refs := make([]DramaChapterRef, 0, len(chapters))
 	for _, chapter := range chapters {
-		refs = append(refs, DramaChapterRef{ID: chapter.ID, Title: chapter.Title, Position: chapter.Position, WordCount: chapter.WordCount})
+		ref := DramaChapterRef{ID: chapter.ID, Title: chapter.Title, Position: chapter.Position, WordCount: chapter.WordCount}
+		if window, ok := windows[chapter.ID]; ok {
+			ref.SourceWindow = &window
+		}
+		refs = append(refs, ref)
 	}
 	jobs, err := s.repo.DramaJobsByStatus(project.ID, model.DramaJobQueued, model.DramaJobRunning)
 	if err != nil {

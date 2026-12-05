@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertCircle, CheckCircle2, Clock3, Copy, Crosshair, Loader2, XCircle } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { getDramaJob, type DramaJob, type DramaJobAttempt, type DramaJobTask } from "@/services/api/drama";
+import { cancelQueuedDramaJob, getDramaJob, type DramaJob, type DramaJobAttempt, type DramaJobTask } from "@/services/api/drama";
 
 import { formatCredits, MediaThumb, useResourceMediaUrl } from "../drama-shared";
 
@@ -66,6 +66,8 @@ const PARAM_LABEL: Record<string, string> = {
 };
 
 export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectId: string; job?: DramaJob; onClose: () => void; onLocate: (job: DramaJob) => void }) {
+    const { message } = App.useApp();
+    const queryClient = useQueryClient();
     const query = useQuery({
         queryKey: ["drama", projectId, "job", job?.id],
         queryFn: ({ signal }) => getDramaJob(projectId, job!.id, signal),
@@ -74,6 +76,17 @@ export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectI
     });
     const detail = query.data;
     const current = detail?.job || job;
+    const withdraw = useMutation({
+        mutationFn: (jobId: string) => cancelQueuedDramaJob(projectId, jobId),
+        onSuccess: () => {
+            message.success("已撤出队列");
+            void queryClient.invalidateQueries({ queryKey: ["drama", projectId] });
+        },
+        onError: (error) => {
+            message.error(error instanceof Error ? error.message : "撤出队列失败");
+            void query.refetch();
+        },
+    });
     return (
         <AppModal open={Boolean(job)} onCancel={onClose} footer={null} width={760} flush title={null} centered>
             {current ? (
@@ -90,6 +103,11 @@ export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectI
                                 {detail?.target ? ` · ${detail.target}` : ""}
                             </p>
                         </div>
+                        {current.status === "queued" ? (
+                            <Button size="small" danger loading={withdraw.isPending} onClick={() => withdraw.mutate(current.id)}>
+                                撤出队列
+                            </Button>
+                        ) : null}
                         {current.episodeId ? (
                             <Button
                                 size="small"
@@ -129,7 +147,7 @@ export function JobDetailModal({ projectId, job, onClose, onLocate }: { projectI
                     </dl>
                     <div className="drama-jobd-body thin-scrollbar">
                         {query.isLoading ? <div className="drama-jobd-empty">正在读取请求记录…</div> : null}
-                        {detail && !detail.attempts.length ? <div className="drama-jobd-empty">还没有提交过请求，正在排队。</div> : null}
+                        {detail && !detail.attempts.length ? <div className="drama-jobd-empty">{current.status === "queued" ? "还没有提交过请求，正在排队。" : "没有已提交的请求记录。"}</div> : null}
                         {detail?.attempts.map((attempt, index) => (
                             <AttemptCard key={`${attempt.taskId || "rejected"}-${attempt.at}`} attempt={attempt} index={detail.attempts.length - index} latest={index === 0} />
                         ))}

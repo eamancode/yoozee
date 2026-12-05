@@ -223,7 +223,9 @@ func PlanPrompt(title string, settings Settings, bibleSummary string, batch []Ch
 	b.WriteString(structuredSkillBlock("把章节组织为连续剧集", skill))
 	b.WriteString("请把下面的章节改编为若干集，输出：\n")
 	b.WriteString(`{"episodes":[{"title":"集标题（6-12字）","chapters":[章节序号],"synopsis":"本集剧情（80-150字）","hook":"开场钩子","cliffhanger":"结尾悬念"}]}` + "\n")
-	b.WriteString("规则：信息密度高的一章可拆成两集；过渡性章节与相邻章节合并；chapters 使用下方方括号里的章节序号；只覆盖本批章节，不要编造后续剧情。\n\n")
+	b.WriteString("规则：过渡性章节可与相邻章节合并；chapters 使用下方方括号里的章节序号；只覆盖本批章节，不要编造后续剧情。\n")
+	b.WriteString("同一章拆成多集时，在每集 sourceWindows 中按章节序号提供独一无二、连续出现的首尾原文引句，范围包括两句。取材按原文顺序分开，有意复述时填写 revisitReason。整章取材可省略 sourceWindows。\n")
+	b.WriteString(`示例："sourceWindows":{"2":{"startQuote":"第 2 章首句原文","endQuote":"第 2 章尾句原文"}}` + "\n\n")
 	for _, chapter := range batch {
 		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", chapter.Index, chapter.Title, truncateRunes(chapter.Text, 6000))
 	}
