@@ -68,6 +68,24 @@ func TestParsePlanCoversEveryChapterInBatch(t *testing.T) {
 	}
 }
 
+func TestParsePlanRejectsAmbiguousSourceWindows(t *testing.T) {
+	batch := []Chapter{{Index: 1, Text: "林深躲雨。阿婆递杯。林深动身。阿婆挥手。"}}
+	valid := `{"episodes":[{"chapters":[1],"synopsis":"躲雨","sourceWindows":{"1":{"startQuote":"林深躲雨。","endQuote":"阿婆递杯。"}}},{"chapters":[1],"synopsis":"离开","sourceWindows":{"1":{"startQuote":"林深动身。","endQuote":"阿婆挥手。"}}}]}`
+	if episodes, err := ParsePlan(valid, batch); err != nil || len(episodes) != 2 {
+		t.Fatalf("valid source windows: %v, %v", episodes, err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(valid, `,"sourceWindows":{"1":{"startQuote":"林深动身。","endQuote":"阿婆挥手。"}}`, "", 1),
+		strings.Replace(valid, "林深动身。", "阿婆递杯。", 1),
+		strings.Replace(valid, "林深动身。", "不存在的首句", 1),
+		strings.Replace(valid, "林深动身。", "林深", 1),
+	} {
+		if _, err := ParsePlan(invalid, batch); err == nil {
+			t.Fatal("invalid plan was accepted")
+		}
+	}
+}
+
 func TestParseBibleDeduplicatesNames(t *testing.T) {
 	raw := `{"characters":[{"name":"萧炎"},{"name":" 萧炎 "},{"name":"药老"}],"scenes":[{"name":"萧家"},{"name":"萧家"}]}`
 	bible, err := ParseBible(raw)
@@ -248,7 +266,7 @@ func TestSegmentShotsGroupsScenesIntoReviewableBlocks(t *testing.T) {
 	for i := range durations {
 		durations[i] = 2000
 	}
-	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto})
+	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto}, DurationOptions{})
 	covered := 0
 	for i, segment := range segments {
 		size := segment.End - segment.Start
@@ -266,10 +284,10 @@ func TestSegmentShotsGroupsScenesIntoReviewableBlocks(t *testing.T) {
 	if segments[0].Title != "大厅" || segments[0].End != 4 {
 		t.Fatalf("first scene should be its own segment: %+v", segments[0])
 	}
-	// 尾部只有 1 镜的“门口”必须并入前一段，而不是单独成段。
+	// 尾部只有 1 镜的“门口”仍是独立场景。
 	last := segments[len(segments)-1]
-	if last.End-last.Start < MinSegmentShots {
-		t.Fatalf("tiny tail segment should be merged: %+v", segments)
+	if last != (Segment{Start: len(scenes) - 1, End: len(scenes), Title: "门口"}) {
+		t.Fatalf("the final scene should have its own segment: %+v", segments)
 	}
 }
 
@@ -314,9 +332,9 @@ func TestSegmentPromptKeepsDialogueAndNativeVoice(t *testing.T) {
 func TestSegmentShotsForVideoRespectsModelLimit(t *testing.T) {
 	scenes := []string{"大殿", "大殿", "大殿", "大殿", "后山", "后山"}
 	durations := []int64{5000, 5000, 5000, 5000, 4000, 4000}
-	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto, MaxMs: 15000})
-	// 大殿第 4 镜超出 15 秒被切出，只有 1 镜，可与后山合并（5+8=13 秒 ≤ 15 秒）。
-	want := []Segment{{Start: 0, End: 3, Title: "大殿"}, {Start: 3, End: 6, Title: "大殿 / 后山"}}
+	model := DurationOptions{Values: []int{15}}
+	segments := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentAuto, MinMs: 15000, MaxMs: 15000}, model)
+	want := []Segment{{Start: 0, End: 3, Title: "大殿"}, {Start: 3, End: 4, Title: "大殿"}, {Start: 4, End: 6, Title: "后山"}}
 	if len(segments) != len(want) {
 		t.Fatalf("segments = %+v", segments)
 	}
@@ -325,22 +343,22 @@ func TestSegmentShotsForVideoRespectsModelLimit(t *testing.T) {
 			t.Fatalf("segment %d = %+v, want %+v", i, segments[i], want[i])
 		}
 	}
-	long := SegmentShotsForVideo([]string{"a", "a"}, []int64{20000, 3000}, SegmentLimits{Mode: SegmentAuto, MaxMs: 15000})
+	long := SegmentShotsForVideo([]string{"a", "a"}, []int64{20000, 3000}, SegmentLimits{Mode: SegmentAuto, MaxMs: 15000}, model)
 	if len(long) != 2 || long[0].End != 1 {
 		t.Fatalf("a shot longer than the limit must stand alone: %+v", long)
 	}
 	// 固定 10 秒：跨场景也按时长装箱，不在场景切换处断开。
-	fixed := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentFixed, MinMs: 10000, MaxMs: 10000})
+	fixed := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentFixed, MinMs: 10000, MaxMs: 10000}, DurationOptions{})
 	if len(fixed) != 3 || fixed[0].End != 2 || fixed[1].End != 4 || fixed[2].End != 6 || fixed[2].Title != "后山" {
 		t.Fatalf("fixed segments pack by duration: %+v", fixed)
 	}
 	// 范围 12–20 秒：大殿 20 秒成段；后山 8 秒不足下限且并入会超过上限，从大殿末尾挪一镜过来（15 秒 + 13 秒）。
-	ranged := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000})
+	ranged := SegmentShotsForVideo(scenes, durations, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000}, DurationOptions{})
 	if len(ranged) != 2 || ranged[0].End != 3 || ranged[1].Start != 3 || ranged[1].Title != "大殿 / 后山" {
 		t.Fatalf("a short trailing range segment borrows shots from the previous one: %+v", ranged)
 	}
 	// 范围 12–20 秒、场景很碎：未达到下限时不在场景切换处断开。
-	choppy := SegmentShotsForVideo([]string{"a", "b", "c", "d", "e", "f"}, []int64{4000, 4000, 4000, 4000, 4000, 4000}, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000})
+	choppy := SegmentShotsForVideo([]string{"a", "b", "c", "d", "e", "f"}, []int64{4000, 4000, 4000, 4000, 4000, 4000}, SegmentLimits{Mode: SegmentRange, MinMs: 12000, MaxMs: 20000}, DurationOptions{})
 	if len(choppy) != 2 || choppy[0].End != 3 || choppy[0].Title != "a / b / c" {
 		t.Fatalf("range segments wait for the minimum before a scene break: %+v", choppy)
 	}
@@ -349,24 +367,38 @@ func TestSegmentShotsForVideoRespectsModelLimit(t *testing.T) {
 func TestSegmentShotsForVideoRebalancesShortTrailingSegment(t *testing.T) {
 	same := []string{"a", "a", "a", "a"}
 	// 4+4+4=12 秒装满上限，最后 1 秒并不进前一段；挪一镜后两段为 8 秒与 5 秒，都不低于 5 秒下限。
-	balanced := SegmentShotsForVideo(same, []int64{4000, 4000, 4000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 5000, MaxMs: 12000})
+	balanced := SegmentShotsForVideo(same, []int64{4000, 4000, 4000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 5000, MaxMs: 12000}, DurationOptions{})
 	if len(balanced) != 2 || balanced[0] != (Segment{Start: 0, End: 2, Title: "a"}) || balanced[1] != (Segment{Start: 2, End: 4, Title: "a"}) {
 		t.Fatalf("short trailing segment must borrow from the previous one: %+v", balanced)
 	}
 	// 挪走一镜会让前一段跌破 6 秒下限：保持原样，由提交时按模型档位补足。
-	kept := SegmentShotsForVideo(same[:3], []int64{5000, 5000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 6000, MaxMs: 10000})
+	kept := SegmentShotsForVideo(same[:3], []int64{5000, 5000, 1000}, SegmentLimits{Mode: SegmentRange, MinMs: 6000, MaxMs: 10000}, DurationOptions{})
 	if len(kept) != 2 || kept[0].End != 2 || kept[1].Start != 2 {
 		t.Fatalf("rebalancing must not push the previous segment below the minimum: %+v", kept)
 	}
 	// 前一段 9 秒的单镜挪过来会超过 10 秒上限：保持原样。
-	overflow := SegmentShotsForVideo(same, []int64{5000, 5000, 9000, 2000}, SegmentLimits{Mode: SegmentRange, MinMs: 3000, MaxMs: 10000})
+	overflow := SegmentShotsForVideo(same, []int64{5000, 5000, 9000, 2000}, SegmentLimits{Mode: SegmentRange, MinMs: 3000, MaxMs: 10000}, DurationOptions{})
 	if len(overflow) != 3 || overflow[2] != (Segment{Start: 3, End: 4, Title: "a"}) {
 		t.Fatalf("rebalancing must not exceed the maximum: %+v", overflow)
 	}
-	// 智能模式同样按模型下限补足最后一段：后山 3 秒不足 4 秒下限，从前一段借一镜（4 秒 + 7 秒）。
-	auto := SegmentShotsForVideo([]string{"a", "a", "b", "b"}, []int64{4000, 4000, 2000, 1000}, SegmentLimits{Mode: SegmentAuto, MinMs: 4000, MaxMs: 10000})
-	if len(auto) != 2 || auto[0] != (Segment{Start: 0, End: 1, Title: "a"}) || auto[1] != (Segment{Start: 1, End: 4, Title: "a / b"}) {
-		t.Fatalf("auto mode must rebalance to the model minimum: %+v", auto)
+	// 智能模式让每段落在同一场景，短段使用生成模型的最小档。
+	auto := SegmentShotsForVideo([]string{"a", "a", "b", "b"}, []int64{4000, 4000, 2000, 1000}, SegmentLimits{Mode: SegmentAuto, MinMs: 4000, MaxMs: 10000}, DurationOptions{Min: 4, Max: 10})
+	if len(auto) != 2 || auto[0] != (Segment{Start: 0, End: 2, Title: "a"}) || auto[1] != (Segment{Start: 2, End: 4, Title: "b"}) {
+		t.Fatalf("auto mode must preserve the scene break: %+v", auto)
+	}
+}
+
+func TestAutoVideoSegmentsUseModelTiers(t *testing.T) {
+	model := DurationOptions{Values: []int{15, 30}}
+	limits := (StoryboardSettings{SegmentMode: SegmentAuto}).SegmentLimits(model)
+	scenes := []string{"大厅", "", "大厅", "大厅"}
+	segments := SegmentShotsForVideo(scenes, []int64{7000, 7000, 9000, 13000}, limits, model)
+	if len(segments) != 2 || segments[0].End != 2 || segments[1].End != 4 {
+		t.Fatalf("want a 15-second tier and a 30-second tier, got %+v", segments)
+	}
+	segments = SegmentShotsForVideo(scenes[:2], []int64{10000, 11000}, limits, model)
+	if len(segments) != 1 || segments[0].End != 2 {
+		t.Fatalf("want one 30-second request for 21 seconds of content, got %+v", segments)
 	}
 }
 

@@ -318,7 +318,15 @@ export type DramaJobAttempt = { taskId?: string; status: string; error?: string;
 export type DramaJobDetail = { job: DramaJob; target: string; attempts: DramaJobAttempt[] };
 
 /** reserved / episodeNumber 只在原著目录（listDramaChapters）里给出：尚未加入制作、以及使用这一章的第一集。 */
-export type DramaChapterRef = { id: string; title: string; position: number; wordCount: number; reserved?: boolean; episodeNumber?: number };
+export type DramaChapterRef = {
+    id: string;
+    title: string;
+    position: number;
+    wordCount: number;
+    reserved?: boolean;
+    episodeNumber?: number;
+    sourceWindow?: { startQuote: string; endQuote: string; revisitReason?: string };
+};
 
 export type DramaEpisodeDetail = {
     episode: DramaEpisode;
@@ -561,6 +569,16 @@ export function getDramaStepSkills() {
     return http.get<DramaStepSkillCatalog>("/dramas/step-skills");
 }
 
+export type DramaSettingsPreset = { id: string; name: string; settings: DramaSettings; budgetMicrocredits: number };
+
+export function listDramaSettingsPresets(signal?: AbortSignal) {
+    return http.get<{ presets: DramaSettingsPreset[] }>("/dramas/settings-presets", { signal });
+}
+
+export function createDramaSettingsPreset(input: { name: string; settings: DramaSettings; budgetMicrocredits: number }) {
+    return http.post<DramaSettingsPreset>("/dramas/settings-presets", input);
+}
+
 export function estimateDrama(input: { chapterCount: number; wordCount: number; settings: Partial<DramaSettings>; episodeMode?: DramaEpisodeMode }, signal?: AbortSignal) {
     return http.post<DramaEstimate>("/dramas/estimate", input, { signal });
 }
@@ -608,6 +626,10 @@ export function listDramaJobs(projectId: string, limit = 60, signal?: AbortSigna
 
 export function getDramaJob(projectId: string, jobId: string, signal?: AbortSignal) {
     return http.get<DramaJobDetail>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}`, { signal });
+}
+
+export function cancelQueuedDramaJob(projectId: string, jobId: string) {
+    return http.post<DramaJob>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}/cancel`);
 }
 
 export function getDramaChapter(projectId: string, chapterId: string, signal?: AbortSignal) {
