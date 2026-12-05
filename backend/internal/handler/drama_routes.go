@@ -53,6 +53,7 @@ func bindDramaJSON(c *gin.Context, target any) error {
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerDramaSettingsPresetRoutes(r, svc)
 	r.GET("/dramas", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		page, err := parsePositiveQueryInt(c.Query("page"), 1)
 		if err != nil {
@@ -139,6 +140,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	r.GET("/dramas/:id/jobs/:jobId", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.DramaJobDetail(userID, c.Param("id"), c.Param("jobId"))
+	}))
+	r.POST("/dramas/:id/jobs/:jobId/cancel", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
+		return svc.CancelQueuedDramaJob(userID, c.Param("id"), c.Param("jobId"))
 	}))
 	r.POST("/dramas/:id/cast/regenerate-all", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.RegenerateDramaCastsRequest

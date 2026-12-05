@@ -364,6 +364,10 @@ export function updateAdminChannelModel(channelId: string, id: string, input: Ch
     return http.patch<{ model: ChannelModel }>(`/admin/channels/${encodeURIComponent(channelId)}/models/${encodeURIComponent(id)}`, input);
 }
 
+export function saveDisplayGroupModelOrder(group: string, ids: string[], expected: Record<string, number>) {
+    return http.put<{ saved: boolean }>("/admin/channel-models/group-order", { group, ids, expected });
+}
+
 export function updateAdminChannelModelSort(channelId: string, id: string, sortOrder: number) {
     return http.patch<{ updated: boolean }>(`/admin/channels/${encodeURIComponent(channelId)}/models/${encodeURIComponent(id)}/sort`, { sortOrder });
 }

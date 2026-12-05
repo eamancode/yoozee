@@ -11,8 +11,6 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/repository"
-
-	"gorm.io/gorm"
 )
 
 // 用户操作只写自己负责的列：业务意图（文本、锁定、审阅）和把槽位重置为待生成。
@@ -256,7 +254,7 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 	return s.DramaEpisodeDetail(userID, projectID, episodeID)
 }
 
-// RescriptDramaEpisode 重新改编一集；旧镜头的产物版本保留在版本库中。
+// RescriptDramaEpisode 重新改编一集，当前版本保留到新稿写入成功。
 func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeID string) (DramaEpisodeDetail, error) {
 	project, productionRow, err := s.dramaForGeneration(userID, projectID)
 	if err != nil {
@@ -266,15 +264,14 @@ func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeI
 	if err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	if err := s.repo.CancelQueuedDramaJobs(project.ID, func(db *gorm.DB) *gorm.DB { return db.Where("episode_id = ?", episode.ID) }); err != nil {
-		return DramaEpisodeDetail{}, err
-	}
-	fields := map[string]any{"stage": model.DramaEpisodeScript, "shot_count": 0, "approved": false, "error": ""}
-	if episode.FinalResourceID != "" {
-		fields["final_stale"] = true
-	}
-	if _, err := s.repo.ApplyDramaScript(episode.ID, nil, fields, nil); err != nil {
-		return DramaEpisodeDetail{}, err
+	if episode.Stage != model.DramaEpisodeScript || episode.Error != "" {
+		applied, err := s.repo.StartDramaScriptRewrite(*episode)
+		if err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		if !applied {
+			return DramaEpisodeDetail{}, NewAppError(409, "本集内容已修改，请刷新后重新改编")
+		}
 	}
 	if err := s.requestDramaWork(productionRow); err != nil {
 		return DramaEpisodeDetail{}, err
@@ -863,6 +860,9 @@ func (s *Service) RetryFailedDrama(userID, projectID string) (map[string]any, er
 		if err := s.repo.UpdateDramaSegmentFields(seg.ID, fields); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.retryInvalidDramaPlan(p); err != nil {
+		return nil, err
 	}
 	if err := s.repo.RetryDramaResultJobs(project.ID); err != nil {
 		return nil, err

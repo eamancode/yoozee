@@ -237,10 +237,14 @@ func protocolMediaReferences(values []providerMedia, kind string) []protocol.Med
 }
 
 func protocolMediaReference(value providerMedia, kind string, order int) protocol.MediaReference {
+	metadata := map[string]any{"bytes": value.Bytes, "width": value.Width, "height": value.Height, "storageKey": strings.TrimSpace(value.StorageKey), protocol.MediaUploadIDKey: value.ChainUploadID, "chainUploadScope": value.ChainUploadScope}
+	if kind != "image" || value.DurationMs > 0 {
+		metadata["durationMs"] = value.DurationMs
+	}
 	return protocol.MediaReference{
 		ID: strings.TrimSpace(value.ID), URL: strings.TrimSpace(value.URL), DataURL: strings.TrimSpace(value.DataURL),
 		Kind: kind, MIMEType: firstNonEmpty(strings.TrimSpace(value.MimeType), strings.TrimSpace(value.Type)), Name: strings.TrimSpace(value.Name), Order: order,
-		Metadata: map[string]any{"bytes": value.Bytes, "width": value.Width, "height": value.Height, "durationMs": value.DurationMs, "storageKey": strings.TrimSpace(value.StorageKey), protocol.MediaUploadIDKey: value.ChainUploadID, "chainUploadScope": value.ChainUploadScope},
+		Metadata: metadata,
 	}
 }
 

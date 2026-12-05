@@ -7,7 +7,7 @@ import { MediaPreview } from "@/components/media-preview";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
-import { isTaskFailed, statusDotClassName, taskAttentionReason, TaskDate } from "./task-shared";
+import { isTaskFailed, statusDotClassName, taskDistinctFailureDetail, TaskDate } from "./task-shared";
 import { TaskCancelButton } from "./task-list-row";
 import { TaskVideoThumbnail } from "./task-video-thumbnail";
 import { progressFillStyle } from "@/lib/progress-fill";
@@ -15,6 +15,7 @@ import { progressFillStyle } from "@/lib/progress-fill";
 export function TaskGridCard({ task, actingId, onOpen, onRetry, onCancel }: { task: GenerationTask; actingId: string; onOpen: () => void; onRetry: () => void; onCancel: () => void }) {
     const isActive = task.status === "queued" || task.status === "running";
     const isFailed = isTaskFailed(task);
+    const failureDetail = isFailed ? taskDistinctFailureDetail(task) : "";
     const retryDisabled = task.errorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(task.error);
     const isVideo = task.previewKind === "video";
     const thumbnailUrl = isVideo ? task.previewPosterUrl : task.previewUrl;
@@ -72,7 +73,11 @@ export function TaskGridCard({ task, actingId, onOpen, onRetry, onCancel }: { ta
                         <i><b style={progressFillStyle(task.progress || 0)} /></i>
                     </div>
                 ) : null}
-                {isFailed ? <p className="task-grid-error" title={task.error || undefined}>{taskAttentionReason(task)}</p> : null}
+                {failureDetail ? (
+                    <p className="task-grid-error" title={failureDetail}>
+                        {failureDetail}
+                    </p>
+                ) : null}
             </div>
         </article>
     );

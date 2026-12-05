@@ -938,6 +938,25 @@ func (r *Repository) UpdateDramaCastIf(id string, allowed []string, fields map[s
 	return result.RowsAffected == 1, result.Error
 }
 
+// StartDramaScriptRewrite 保留当前镜头、提示词和视频，等待新稿成功后一次替换。
+func (r *Repository) StartDramaScriptRewrite(episode model.DramaEpisode) (bool, error) {
+	applied := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		repo := New(tx)
+		var err error
+		applied, err = repo.UpdateDramaEpisodeIfRevision(episode.ID, episode.Revision, map[string]any{
+			"stage": model.DramaEpisodeScript, "error": "", "revision": gorm.Expr("revision + 1"),
+		})
+		if err != nil || !applied {
+			return err
+		}
+		return repo.CancelQueuedDramaJobs(episode.ProjectID, func(db *gorm.DB) *gorm.DB {
+			return db.Where("episode_id = ?", episode.ID)
+		})
+	})
+	return applied, err
+}
+
 // ApplyDramaScript 写入一集的新镜头；revision 不为 nil 时要求集版本未变。
 func (r *Repository) ApplyDramaScript(episodeID string, revision *int64, fields map[string]any, shots []model.DramaShot) (bool, error) {
 	applied := false

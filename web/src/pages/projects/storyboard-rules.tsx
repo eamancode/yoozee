@@ -97,7 +97,7 @@ export function EpisodeDurationInput({ value, onChange }: { value: number; onCha
 }
 
 const SEGMENT_MODES: Array<{ value: DramaSegmentMode; label: string; detail: string }> = [
-    { value: "auto", label: "智能", detail: "按场景切换与冲突转折切段，单段不超过视频模型单次上限" },
+    { value: "auto", label: "智能", detail: "按场景切换切段，同场景按视频模型的时长档位分配镜头" },
     { value: "fixed", label: "固定", detail: "每段固定秒数，跨场景也按时长切" },
     { value: "range", label: "范围", detail: "每段在设定范围内，达到下限后在场景切换处断开" },
 ];

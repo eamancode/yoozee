@@ -375,7 +375,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, 400, err)
 			return
 		}
-		options := service.CloudAgentRunViewOptions{SinceSeq: int(after)}
+		options := service.CloudAgentRunViewOptions{SinceSeq: int(after), FromStart: c.GetHeader("Last-Event-ID") != ""}
 		run, err := svc.CloudAgentRun(user.ID, c.Param("id"), options)
 		if err != nil {
 			failService(c, err)
@@ -395,11 +395,37 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 			if run != nil {
+				if c.Request.Context().Err() != nil {
+					return
+				}
+				previous := after
 				for _, event := range run.Events {
-					if int64(event.Seq) > after {
-						writeAgentSSE(c, "agent_event", int64(event.Seq), event)
-						after = int64(event.Seq)
+					sequence := int64(event.Seq)
+					if sequence <= after {
+						continue
 					}
+					if (options.FromStart || after > 0) && sequence != after+1 {
+						c.SSEvent("error", gin.H{"message": "Agent 事件记录不连续"})
+						c.Writer.Flush()
+						return
+					}
+					writeAgentSSE(c, "agent_event", sequence, event)
+					after = sequence
+				}
+				options.SinceSeq, options.FromStart = int(after), true
+				if after < int64(run.EventCount) {
+					if after == previous {
+						c.SSEvent("error", gin.H{"message": "Agent 事件记录未完整读取"})
+						c.Writer.Flush()
+						return
+					}
+					run, err = svc.CloudAgentRun(user.ID, c.Param("id"), options)
+					continue
+				}
+				newer, readErr := svc.CloudAgentRunIfChanged(user.ID, c.Param("id"), run.Revision, options)
+				if readErr != nil || newer != nil {
+					run, err = newer, readErr
+					continue
 				}
 				// Snapshots are state observations, not replayable Agent events; they
 				// intentionally have no SSE id and therefore never advance the cursor.

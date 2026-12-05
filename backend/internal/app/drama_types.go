@@ -584,10 +584,11 @@ type DramaSummary struct {
 }
 
 type DramaChapterRef struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Position  int    `json:"position"`
-	WordCount int    `json:"wordCount"`
+	ID           string                   `json:"id"`
+	Title        string                   `json:"title"`
+	Position     int                      `json:"position"`
+	WordCount    int                      `json:"wordCount"`
+	SourceWindow *production.SourceWindow `json:"sourceWindow,omitempty"`
 	// Reserved 表示原著章节尚未加入制作；EpisodeNumber 是使用这一章的第一集（未分到集时为 0）。只在章节目录里给出。
 	Reserved      bool `json:"reserved,omitempty"`
 	EpisodeNumber int  `json:"episodeNumber,omitempty"`

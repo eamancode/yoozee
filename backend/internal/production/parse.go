@@ -135,11 +135,12 @@ type Bible struct {
 }
 
 type PlannedEpisode struct {
-	Title       string `json:"title"`
-	Chapters    []int  `json:"chapters"`
-	Synopsis    string `json:"synopsis"`
-	Hook        string `json:"hook"`
-	Cliffhanger string `json:"cliffhanger"`
+	Title         string               `json:"title"`
+	Chapters      []int                `json:"chapters"`
+	Synopsis      string               `json:"synopsis"`
+	Hook          string               `json:"hook"`
+	Cliffhanger   string               `json:"cliffhanger"`
+	SourceWindows map[int]SourceWindow `json:"sourceWindows,omitempty"`
 }
 
 type ScriptShot struct {
@@ -300,11 +301,12 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	}
 	var payload struct {
 		Episodes []struct {
-			Title       string `json:"title"`
-			Chapters    []any  `json:"chapters"`
-			Synopsis    string `json:"synopsis"`
-			Hook        string `json:"hook"`
-			Cliffhanger string `json:"cliffhanger"`
+			Title         string               `json:"title"`
+			Chapters      []any                `json:"chapters"`
+			Synopsis      string               `json:"synopsis"`
+			Hook          string               `json:"hook"`
+			Cliffhanger   string               `json:"cliffhanger"`
+			SourceWindows map[int]SourceWindow `json:"sourceWindows"`
 		} `json:"episodes"`
 	}
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
@@ -317,12 +319,11 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	covered := map[int]bool{}
 	episodes := make([]PlannedEpisode, 0, len(payload.Episodes))
 	for _, item := range payload.Episodes {
-		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger)}
+		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger), SourceWindows: item.SourceWindows}
 		for _, value := range item.Chapters {
 			index, ok := anyInt(value)
 			if ok && allowed[index] && !containsInt(episode.Chapters, index) {
 				episode.Chapters = append(episode.Chapters, index)
-				covered[index] = true
 			}
 		}
 		if len(episode.Chapters) == 0 || episode.Synopsis == "" {
@@ -330,6 +331,9 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 		}
 		if episode.Title == "" {
 			episode.Title = truncateRunes(episode.Synopsis, 10)
+		}
+		for _, index := range episode.Chapters {
+			covered[index] = true
 		}
 		episodes = append(episodes, episode)
 	}
@@ -341,6 +345,9 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	}
 	if len(episodes) == 0 {
 		return nil, errors.New("分集规划为空")
+	}
+	if err := validatePlanWindows(episodes, batch); err != nil {
+		return nil, err
 	}
 	return episodes, nil
 }
