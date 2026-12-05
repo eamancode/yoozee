@@ -8,6 +8,32 @@ import (
 	"yingce/backend/internal/repository"
 )
 
+func TestCancelQueuedDramaJobLeavesRunningTasksUntouched(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	queued := model.DramaJob{ID: newID(), ProjectID: project, Kind: model.DramaJobCompose, Status: model.DramaJobQueued}
+	running := model.DramaJob{ID: newID(), ProjectID: project, Kind: model.DramaJobCompose, Status: model.DramaJobRunning, TaskID: "provider-task"}
+	if err := fake.db.Create(&[]model.DramaJob{queued, running}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CancelQueuedDramaJob("another-account", project, queued.ID); err == nil {
+		t.Fatal("another account withdrew the queued job")
+	}
+	for range 2 {
+		view, err := svc.CancelQueuedDramaJob("usr-drama", project, queued.ID)
+		if err != nil || view.Status != model.DramaJobCanceled {
+			t.Fatalf("withdrawal status = %q, error = %v", view.Status, err)
+		}
+	}
+	if _, err := svc.CancelQueuedDramaJob("usr-drama", project, running.ID); err == nil {
+		t.Fatal("running job was permitted to withdraw")
+	}
+	stored, err := svc.repo.DramaJob(project, running.ID)
+	if err != nil || stored.Status != model.DramaJobRunning || stored.TaskID != running.TaskID {
+		t.Fatalf("running job was altered: %+v, %v", stored, err)
+	}
+}
+
 // 派发期间作业被取消：任务与作业绑定在同一事务里，绑定落空时任务一起回滚，不留下无人认领的任务。
 func TestPersistDramaTaskRollsBackWhenJobChanged(t *testing.T) {
 	svc, fake := newDramaTestService(t)

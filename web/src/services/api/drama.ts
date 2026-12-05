@@ -620,6 +620,10 @@ export function getDramaJob(projectId: string, jobId: string, signal?: AbortSign
     return http.get<DramaJobDetail>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
+export function cancelQueuedDramaJob(projectId: string, jobId: string) {
+    return http.post<DramaJob>(`${base(projectId)}/jobs/${encodeURIComponent(jobId)}/cancel`);
+}
+
 export function getDramaChapter(projectId: string, chapterId: string, signal?: AbortSignal) {
     return http.get<{ chapter: { id: string; title: string; sourceText: string; wordCount: number; position: number } }>(`${base(projectId)}/chapters/${encodeURIComponent(chapterId)}`, { signal });
 }
